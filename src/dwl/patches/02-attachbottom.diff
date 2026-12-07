@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Mon, 7 Dec 2026 18:36:06 +0000
+Subject: [PATCH 2/8] attachbottom: new windows at the bottom of the stack
+
+dwmac attaches new windows below the others (the master stays the
+master). Simplified from dwl-patches' attachbottom.
+---
+ dwl.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/dwl.c b/dwl.c
+index b341a8c..b1ee326 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -2186,8 +2186,9 @@ mapnotify(struct wl_listener *listener, void *data)
+ 		c->isfullscreen = client_wants_fullscreen(c);
+ 	}
+ 
+-	/* Insert this client into client lists. */
+-	wl_list_insert(&clients, &c->link);
++	/* Insert this client into client lists: at the bottom of the stack
++	 * (attachbottom), as dwmac does on the Mac */
++	wl_list_insert(clients.prev, &c->link);
+ 	wl_list_insert(&fstack, &c->flink);
+ 
+ 	c->foreign_toplevel_handle = wlr_ext_foreign_toplevel_handle_v1_create(
+-- 
+2.54.0 (Apple Git-157)
+

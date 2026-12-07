@@ -1,0 +1,77 @@
+# Runtime packages (pacman) for the machine or image that runs the desktop.
+# One per line; '#' starts a comment. Build-only tools: build-packages.txt.
+
+# --- Wayland: dwl's and wmenu's runtime libraries (both are built from src/).
+#     No XWayland: every program here speaks Wayland.
+wayland
+wlroots0.20
+scenefx             # blur, rounded corners and shadows in dwl (OpenGL ES)
+mesa
+libinput
+libxkbcommon
+pixman
+fcft                # the bar's font rendering
+cairo               # wmenu
+pango               # wmenu
+fontconfig
+freetype2
+
+# --- desktop programs
+foot                # terminal (Ghostty on the Mac)
+foot-terminfo
+swaybg              # wallpaper (~/.zprofile)
+wl-clipboard        # wl-copy / wl-paste, nvim's clipboard
+grim                # screenshots (Print / Shift+Print)
+slurp
+wlr-randr           # monitor layout
+xdg-desktop-portal
+xdg-desktop-portal-wlr  # screen sharing in Firefox
+firefox
+brightnessctl
+
+# --- fonts: GoMono Nerd Font is the Mac's terminal/bar font
+ttf-go-nerd
+noto-fonts
+noto-fonts-emoji
+
+# --- audio: pipewire; wpctl/pactl drive the volume keys and the bar
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+libpulse
+
+# --- network
+networkmanager
+
+# --- shell (the Mac's zsh setup; powerlevel10k is fetched by install.sh)
+zsh
+zsh-autosuggestions
+zsh-syntax-highlighting
+zsh-completions
+
+# --- neovim + what LazyVim and its extras call out to
+neovim
+git
+ripgrep
+fd
+fzf
+lazygit
+curl
+unzip
+gzip
+tar
+tree-sitter-cli
+gcc
+make
+
+# --- Mason (LSP servers are installed per user by install.sh)
+nodejs
+npm
+python
+
+# --- Python REPL workflow (<leader>r, .ipynb, DataFrame -> VisiData);
+#     jupytext isn't in the repos, install.sh adds it with `uv tool`
+uv
+ipython
+visidata

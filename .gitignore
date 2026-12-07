@@ -1,0 +1,3 @@
+# live ISOs: build output, kept on the USB stick, not in git
+/out/
+*.iso

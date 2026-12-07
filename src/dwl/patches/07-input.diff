@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Mon, 7 Dec 2026 18:44:46 +0000
+Subject: [PATCH 7/8] input: natural scrolling on touchpads, flat mice,
+ adaptive TrackPoints
+
+The x11 setup's xorg.conf.d pointer settings, mirroring the Mac
+(natural scrolling on the trackpad, LinearMouse for mice):
+- natural_scrolling applies to touchpads only, so mouse wheels keep the
+  classic direction (dwl-patches' naturalscrolltrackpad)
+- mice get accel_profile; touchpads and TrackPoints (udev's
+  ID_INPUT_POINTINGSTICK, as libinput itself uses) accel_profile_builtin,
+  since a flat profile makes a TrackPoint crawl
+---
+ Makefile     |  2 +-
+ config.def.h |  5 ++++-
+ dwl.c        | 20 ++++++++++++++++----
+ 3 files changed, 21 insertions(+), 6 deletions(-)
+
+diff --git a/Makefile b/Makefile
+index f14d715..aaae79a 100644
+--- a/Makefile
++++ b/Makefile
+@@ -12,7 +12,7 @@ DWLDEVCFLAGS = -g -Wpedantic -Wall -Wextra -Wdeclaration-after-statement \
+ 	-Wfloat-conversion
+ 
+ # CFLAGS / LDFLAGS
+-PKGS      = wayland-server xkbcommon libinput pixman-1 fcft $(XLIBS)
++PKGS      = wayland-server xkbcommon libinput libudev pixman-1 fcft $(XLIBS)
+ DWLCFLAGS = `$(PKG_CONFIG) --cflags $(PKGS)` $(WLR_INCS) $(FX_INCS) $(DWLCPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS)
+ LDLIBS    = `$(PKG_CONFIG) --libs $(PKGS)` $(FX_LIBS) $(WLR_LIBS) -lm $(LIBS)
+ 
+diff --git a/config.def.h b/config.def.h
+index ddf4e2f..081de98 100644
+--- a/config.def.h
++++ b/config.def.h
+@@ -84,7 +84,7 @@ static const int repeat_delay = 600;
+ static const int tap_to_click = 1;
+ static const int tap_and_drag = 1;
+ static const int drag_lock = 1;
+-static const int natural_scrolling = 0;
++static const int natural_scrolling = 0; /* touchpads only */
+ static const int disable_while_typing = 1;
+ static const int left_handed = 0;
+ static const int middle_button_emulation = 0;
+@@ -114,7 +114,10 @@ static const uint32_t send_events_mode = LIBINPUT_CONFIG_SEND_EVENTS_ENABLED;
+ LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT
+ LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE
+ */
++/* for mice */
+ static const enum libinput_config_accel_profile accel_profile = LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE;
++/* for touchpads and TrackPoints (pointing sticks) */
++static const enum libinput_config_accel_profile accel_profile_builtin = LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE;
+ static const double accel_speed = 0.0;
+ 
+ /* You can choose between:
+diff --git a/dwl.c b/dwl.c
+index e962df0..0aee9a5 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -1621,18 +1621,29 @@ void
+ createpointer(struct wlr_pointer *pointer)
+ {
+ 	struct libinput_device *device;
++	struct udev_device *udev;
++	const char *stick;
++	int builtin; /* a touchpad or a TrackPoint, not a mouse */
++
+ 	if (wlr_input_device_is_libinput(&pointer->base)
+ 			&& (device = wlr_libinput_get_device_handle(&pointer->base))) {
++		builtin = libinput_device_config_tap_get_finger_count(device) > 0;
++		if ((udev = libinput_device_get_udev_device(device))) {
++			stick = udev_device_get_property_value(udev, "ID_INPUT_POINTINGSTICK");
++			builtin |= stick && !strcmp(stick, "1");
++			udev_device_unref(udev);
++		}
+ 
+ 		if (libinput_device_config_tap_get_finger_count(device)) {
+ 			libinput_device_config_tap_set_enabled(device, tap_to_click);
+ 			libinput_device_config_tap_set_drag_enabled(device, tap_and_drag);
+ 			libinput_device_config_tap_set_drag_lock_enabled(device, drag_lock);
+ 			libinput_device_config_tap_set_button_map(device, button_map);
+-		}
+ 
+-		if (libinput_device_config_scroll_has_natural_scroll(device))
+-			libinput_device_config_scroll_set_natural_scroll_enabled(device, natural_scrolling);
++			/* touchpads only: mice keep the classic wheel direction */
++			if (libinput_device_config_scroll_has_natural_scroll(device))
++				libinput_device_config_scroll_set_natural_scroll_enabled(device, natural_scrolling);
++		}
+ 
+ 		if (libinput_device_config_dwt_is_available(device))
+ 			libinput_device_config_dwt_set_enabled(device, disable_while_typing);
+@@ -1653,7 +1664,8 @@ createpointer(struct wlr_pointer *pointer)
+ 			libinput_device_config_send_events_set_mode(device, send_events_mode);
+ 
+ 		if (libinput_device_config_accel_is_available(device)) {
+-			libinput_device_config_accel_set_profile(device, accel_profile);
++			libinput_device_config_accel_set_profile(device,
++					builtin ? accel_profile_builtin : accel_profile);
+ 			libinput_device_config_accel_set_speed(device, accel_speed);
+ 		}
+ 	}
+-- 
+2.54.0 (Apple Git-157)
+

@@ -1,0 +1,593 @@
+#!/usr/bin/env bash
+# wayland-lazy-setup installer: dwl + foot + wmenu + Firefox, zsh and nvim,
+# set up like the Mac. Arch Linux. Safe to re-run: finished steps are skipped.
+#
+# ./install.sh --help for usage. Steps, in order:
+#   packages    pacman: packages.txt (+ build-packages.txt where we compile)
+#   build       dwl, wmenu from pinned upstream + src/<name>/patches (+
+#               config.h); powerlevel10k (AUR-only) from a pinned commit
+#   config      home/ into the user's home, system/ into /, zsh as login
+#               shell, NetworkManager enabled
+#   user-tools  per-user downloads: nvim plugins/parsers/LSPs
+#               (scripts/nvim-bootstrap.lua), jupytext, gitstatusd
+#
+# Written for bash 3.2+ so it can be dry-run anywhere; runs for real on Arch.
+
+set -euo pipefail
+shopt -s nullglob
+
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+PREFIX=/usr/local
+P10K_DIR=$PREFIX/share/zsh-theme-powerlevel10k
+STAMP_DIR=$PREFIX/share/wayland-lazy-setup
+SOURCES="dwl wmenu"
+
+# options
+ROOT=            # "" = this machine; else a target root (chroot / airootfs)
+TARGET_USER=
+YES=0
+DRY_RUN=0
+COPY=0
+DO_PACKAGES=1
+DO_BUILD=1
+DO_CONFIG=1
+DO_USER_TOOLS=1
+
+# resolved later
+TARGET_UID='' TARGET_GID='' TARGET_HOME='' TARGET_HOME_IN='' TARGET_SHELL=''
+CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/wayland-lazy-setup
+
+# ---------------------------------------------------------------- helpers
+
+if [[ -t 1 ]]; then
+	C_STEP=$'\033[1;32m' C_WARN=$'\033[1;33m' C_ERR=$'\033[1;31m' C_DIM=$'\033[2m' C_OFF=$'\033[0m'
+else
+	C_STEP='' C_WARN='' C_ERR='' C_DIM='' C_OFF=''
+fi
+step() { printf '%s==>%s %s\n' "$C_STEP" "$C_OFF" "$*"; }
+info() { printf '    %s\n' "$*"; }
+warn() { printf '%swarning:%s %s\n' "$C_WARN" "$C_OFF" "$*" >&2; }
+die() {
+	printf '%serror:%s %s\n' "$C_ERR" "$C_OFF" "$*" >&2
+	exit 1
+}
+
+# run CMD...: run it, or just print it with --dry-run
+run() {
+	if ((DRY_RUN)); then
+		printf '    %s+' "$C_DIM"
+		printf ' %q' "$@"
+		printf '%s\n' "$C_OFF"
+		return 0
+	fi
+	"$@"
+}
+
+as_root() {
+	if ((EUID == 0)); then
+		run "$@"
+	else
+		run sudo -- "$@"
+	fi
+}
+
+# as_user CMD...: run as the target user, inside the target root in --root mode
+as_user() {
+	if [[ -n $ROOT ]]; then
+		run arch-chroot "$ROOT" runuser -u "$TARGET_USER" -- env -i \
+			HOME="$TARGET_HOME_IN" USER="$TARGET_USER" LOGNAME="$TARGET_USER" \
+			PATH="$TARGET_HOME_IN/.local/bin:/usr/local/bin:/usr/bin" LANG=C.UTF-8 "$@"
+	elif [[ $(id -un) == "$TARGET_USER" ]]; then
+		run "$@"
+	else
+		run runuser -u "$TARGET_USER" -- env HOME="$TARGET_HOME" "$@"
+	fi
+}
+
+# file operations in the user's home: as the user when we are the user,
+# otherwise as root followed by chown_user
+as_home() {
+	if [[ -z $ROOT && $(id -un) == "$TARGET_USER" ]]; then
+		run "$@"
+	else
+		as_root "$@"
+	fi
+}
+
+# chown_user [-R] PATH...: hand files we made as root over to the user
+chown_user() {
+	[[ -n $ROOT || $(id -un) != "$TARGET_USER" ]] || return 0
+	local recursive=
+	if [[ $1 == -R ]]; then
+		recursive=-R
+		shift
+	fi
+	as_root chown -h $recursive "$TARGET_UID:$TARGET_GID" "$@"
+}
+
+# read_list FILE: package names, without comments and blank lines
+read_list() {
+	sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^[[:space:]]*$/d' "$1"
+}
+
+# pin_get FILE KEY: value of KEY=value in a src/*/PIN file (never sourced)
+pin_get() {
+	local v
+	v=$(sed -n "s/^$2=//p" "$1" | head -n 1)
+	[[ -n $v ]] || die "$1: no $2="
+	printf '%s' "$v"
+}
+
+# pin_opt FILE KEY: the same, but KEY may be missing
+pin_opt() {
+	sed -n "s/^$2=//p" "$1" | head -n 1
+}
+
+sha256() {
+	if command -v sha256sum >/dev/null; then
+		sha256sum | cut -d' ' -f1
+	else
+		shasum -a 256 | cut -d' ' -f1
+	fi
+}
+
+confirm() {
+	((YES || DRY_RUN)) && return 0
+	[[ -t 0 ]] || die "not a terminal; pass --yes to run unattended"
+	local answer
+	read -r -p "$1 [y/N] " answer
+	[[ $answer == [yY]* ]]
+}
+
+usage() {
+	cat <<EOF
+Usage: ./install.sh [options]
+
+Sets up dwl, foot, wmenu, Firefox, zsh and nvim with the configs in this repo.
+
+Where:
+  (default)          this machine, for you (sudo is used for system steps).
+                     Configs are symlinked into your home, so edits made
+                     there land back in this repo.
+  --root DIR         a target root instead, e.g. an image's airootfs. Run as
+                     root on an Arch host with arch-install-scripts. Configs
+                     are copied. Needs --user.
+  --user NAME        whose home to set up (default: you). The user must exist
+                     (in DIR/etc/passwd with --root).
+
+Options:
+  -y, --yes          don't ask; pacman runs with --noconfirm
+  -n, --dry-run      print what would be done, change nothing
+      --copy         copy configs instead of symlinking (always with --root)
+      --no-packages  skip pacman (an image builder may install packages.txt itself)
+      --no-build     skip building dwl and wmenu and installing powerlevel10k
+      --no-config    skip home/, system/, login shell and NetworkManager
+      --no-user-tools  skip the per-user downloads (nvim plugins, parsers and
+                     LSPs, jupytext, gitstatusd)
+  -h, --help         this help
+EOF
+}
+
+# ---------------------------------------------------------------- setup
+
+parse_args() {
+	while (($#)); do
+		case $1 in
+		--root)
+			[[ $# -ge 2 ]] || die "--root needs a directory"
+			ROOT=$2
+			shift
+			;;
+		--root=*) ROOT=${1#*=} ;;
+		--user)
+			[[ $# -ge 2 ]] || die "--user needs a name"
+			TARGET_USER=$2
+			shift
+			;;
+		--user=*) TARGET_USER=${1#*=} ;;
+		-y | --yes) YES=1 ;;
+		-n | --dry-run) DRY_RUN=1 ;;
+		--copy) COPY=1 ;;
+		--no-packages) DO_PACKAGES=0 ;;
+		--no-build) DO_BUILD=0 ;;
+		--no-config) DO_CONFIG=0 ;;
+		--no-user-tools) DO_USER_TOOLS=0 ;;
+		-h | --help)
+			usage
+			exit 0
+			;;
+		*) die "unknown option: $1 (see --help)" ;;
+		esac
+		shift
+	done
+
+	if [[ -n $ROOT ]]; then
+		ROOT=$(cd "$ROOT" 2>/dev/null && pwd) || die "--root: no such directory"
+		[[ $ROOT != / ]] || ROOT=
+	fi
+	if [[ -n $ROOT ]]; then
+		COPY=1 # links would point at this checkout, which the image won't have
+		[[ -n $TARGET_USER ]] || die "--root needs --user"
+	fi
+}
+
+preflight() {
+	local tool missing=
+	if ! command -v pacman >/dev/null; then
+		((DRY_RUN)) || die "this is for Arch Linux (no pacman found)"
+		warn "no pacman here; dry run only"
+	fi
+	if [[ -n $ROOT ]]; then
+		if ((EUID != 0)); then
+			((DRY_RUN)) || die "--root must run as root"
+			warn "--root normally needs root; dry run only"
+		fi
+		for tool in pacstrap arch-chroot; do
+			command -v "$tool" >/dev/null || missing="$missing $tool"
+		done
+		if [[ -n $missing ]] && ((!DRY_RUN)); then
+			die "--root needs arch-install-scripts (missing:$missing)"
+		fi
+	fi
+	if [[ -z $TARGET_USER ]]; then
+		if ((EUID == 0)); then
+			TARGET_USER=${SUDO_USER:-}
+			[[ -n $TARGET_USER && $TARGET_USER != root ]] ||
+				die "running as root: say whose desktop this is with --user NAME"
+		else
+			TARGET_USER=$(id -un)
+		fi
+	fi
+	[[ $TARGET_USER != root ]] || die "refusing to set up a desktop for root"
+	if [[ -z $ROOT && $EUID -ne 0 && $TARGET_USER != "$(id -un)" ]]; then
+		die "can't set up $TARGET_USER's home as $(id -un); run as $TARGET_USER, or as root with --user"
+	fi
+}
+
+# resolve_user: uid, gid, home and login shell of TARGET_USER
+resolve_user() {
+	local entry
+	if [[ -n $ROOT ]]; then
+		entry=$(awk -F: -v u="$TARGET_USER" '$1 == u { print; exit }' "$ROOT/etc/passwd" 2>/dev/null || true)
+	elif command -v getent >/dev/null; then
+		entry=$(getent passwd "$TARGET_USER" || true)
+	fi
+	if [[ -z $entry && -z $ROOT && $TARGET_USER == "$(id -un)" ]]; then
+		entry="$TARGET_USER:x:$(id -u):$(id -g)::$HOME:${SHELL:-/bin/sh}" # no getent (not Linux)
+	fi
+	if [[ -z $entry ]]; then
+		local hint="useradd -m -G wheel $TARGET_USER"
+		[[ -z $ROOT ]] || hint="useradd -R $ROOT -m -G wheel $TARGET_USER"
+		((DRY_RUN)) || die "no user '$TARGET_USER'${ROOT:+ in $ROOT/etc/passwd}; create it first ($hint)"
+		warn "no user '$TARGET_USER' yet; dry run assumes /home/$TARGET_USER"
+		entry="$TARGET_USER:x:1000:1000::/home/$TARGET_USER:/bin/bash"
+	fi
+	IFS=: read -r _ _ TARGET_UID TARGET_GID _ TARGET_HOME_IN TARGET_SHELL <<<"$entry"
+	if [[ -z $ROOT && $TARGET_USER == "$(id -un)" ]]; then
+		TARGET_HOME_IN=$HOME # honour HOME, as every other program does
+	fi
+	TARGET_HOME=$ROOT$TARGET_HOME_IN
+	[[ -d $TARGET_HOME ]] || ((DRY_RUN)) || die "$TARGET_USER's home $TARGET_HOME doesn't exist"
+}
+
+# ---------------------------------------------------------------- packages
+
+install_packages() {
+	step "Packages"
+	local -a pkgs build_pkgs
+	local p
+	pkgs=()
+	build_pkgs=()
+	while IFS= read -r p; do pkgs+=("$p"); done < <(read_list "$REPO/packages.txt")
+	while IFS= read -r p; do build_pkgs+=("$p"); done < <(read_list "$REPO/build-packages.txt")
+	local -a noconfirm=()
+	((YES)) && noconfirm=(--noconfirm)
+
+	if [[ -z $ROOT ]]; then
+		# -Syu: Arch doesn't support partial upgrades, so installing means upgrading
+		local -a all=()
+		while IFS= read -r p; do all+=("$p"); done < <(printf '%s\n' "${pkgs[@]}" "${build_pkgs[@]}" | awk '!seen[$0]++')
+		as_root pacman -Syu --needed ${noconfirm[@]+"${noconfirm[@]}"} "${all[@]}"
+	else
+		info "build host: ${build_pkgs[*]}"
+		as_root pacman -S --needed ${noconfirm[@]+"${noconfirm[@]}"} "${build_pkgs[@]}"
+		info "target $ROOT: ${#pkgs[@]} packages"
+		# -c host cache, -G/-M keep the target's own keyring/mirrorlist
+		as_root pacstrap -c -G -M "$ROOT" --needed "${pkgs[@]}"
+	fi
+}
+
+# ---------------------------------------------------------------- build
+
+# fetch NAME URL COMMIT [TAG]: a clean checkout of COMMIT in $CACHE/src/NAME
+fetch() {
+	local name=$1 url=$2 commit=$3 tag=${4:-} dir=$CACHE/src/$1
+	if [[ ! -d $dir/.git ]]; then
+		run mkdir -p "$CACHE/src"
+		run git clone --quiet "$url" "$dir"
+	elif ! git -C "$dir" cat-file -e "$commit^{commit}" 2>/dev/null; then
+		run git -C "$dir" fetch --quiet --tags origin
+	fi
+	run git -C "$dir" -c advice.detachedHead=false checkout --quiet --force "$commit"
+	run git -C "$dir" clean --quiet -fdx
+	if ((!DRY_RUN)); then
+		[[ $(git -C "$dir" rev-parse HEAD) == "$commit" ]] || die "$name: checkout isn't $commit"
+		if [[ -n $tag && $(git -C "$dir" rev-parse "$tag^{commit}" 2>/dev/null) != "$commit" ]]; then
+			die "$name: upstream tag $tag no longer points at $commit; check before trusting it"
+		fi
+	fi
+}
+
+# build_src NAME: dwl / wmenu from the pinned upstream with our patches and
+# config.h (wmenu has none: it takes its look from the command line)
+build_src() {
+	local name=$1 src=$REPO/src/$1 dir=$CACHE/src/$1
+	local pin=$src/PIN url tag ref commit stamp stampfile patch
+	local -a inputs
+	url=$(pin_get "$pin" url)
+	commit=$(pin_get "$pin" commit)
+	tag=$(pin_opt "$pin" tag) # a release, checked against upstream's tag
+	ref=$(pin_opt "$pin" ref) # or a branch commit (dwl: main)
+	[[ -n $tag || -n $ref ]] || die "$pin: no tag= or ref="
+
+	# everything that decides the binary
+	inputs=("$pin" "$src"/patches/*.diff)
+	[[ ! -f $src/config.h ]] || inputs+=("$src/config.h")
+	stamp=$(cat "${inputs[@]}" | sha256)
+	stampfile=$ROOT$STAMP_DIR/$name.stamp
+	if [[ -x $ROOT$PREFIX/bin/$name && -r $stampfile && $(cat "$stampfile") == "$stamp" ]]; then
+		info "$name ${tag:-$ref}: up to date"
+		return
+	fi
+	info "$name ${tag:-$ref} ($commit)"
+
+	fetch "$name" "$url" "$commit" "$tag"
+	for patch in "$src"/patches/*.diff; do
+		info "  patch $(basename "$patch")"
+		run git -C "$dir" apply --whitespace=nowarn "$patch"
+	done
+	[[ ! -f $src/config.h ]] || run cp "$src/config.h" "$dir/config.h"
+
+	case $name in
+	dwl)
+		# dwl's Makefile adds only -g, so optimise here. The stock commands
+		# our key table leaves unbound would each warn as unused.
+		run make -C "$dir" --no-print-directory -s CFLAGS="-O2 -Wno-unused-function"
+		as_root make -C "$dir" --no-print-directory -s PREFIX="$PREFIX" DESTDIR="$ROOT" install
+		;;
+	wmenu)
+		# werror is upstream's default; a newer compiler's new warning
+		# shouldn't stop an install
+		run meson setup --prefix "$PREFIX" --buildtype release -Dwerror=false \
+			--wrap-mode nodownload "$dir/build" "$dir"
+		run meson compile -C "$dir/build"
+		as_root env DESTDIR="$ROOT" meson install -C "$dir/build" --no-rebuild --quiet
+		;;
+	*) die "build_src: don't know how to build $name" ;;
+	esac
+
+	as_root mkdir -p "$ROOT$STAMP_DIR"
+	if ((DRY_RUN)); then
+		run tee "$stampfile"
+	else
+		printf '%s\n' "$stamp" | as_root tee "$stampfile" >/dev/null
+	fi
+}
+
+install_p10k() {
+	local pin=$REPO/src/powerlevel10k/PIN url commit dest=$ROOT$P10K_DIR
+	local stampfile=$ROOT$STAMP_DIR/powerlevel10k.stamp
+	url=$(pin_get "$pin" url)
+	commit=$(pin_get "$pin" commit)
+	if [[ -r $dest/powerlevel10k.zsh-theme && -r $stampfile && $(cat "$stampfile") == "$commit" ]]; then
+		info "powerlevel10k: up to date"
+		return
+	fi
+	info "powerlevel10k ($commit)"
+	fetch powerlevel10k "$url" "$commit"
+	as_root rm -rf "$dest"
+	as_root mkdir -p "$dest" "$ROOT$STAMP_DIR"
+	if ((DRY_RUN)); then
+		run git -C "$CACHE/src/powerlevel10k" archive "$commit" "|" tar -x -C "$dest"
+		run tee "$stampfile"
+	else
+		git -C "$CACHE/src/powerlevel10k" archive "$commit" | as_root tar -x -C "$dest"
+		printf '%s\n' "$commit" | as_root tee "$stampfile" >/dev/null
+	fi
+}
+
+build_all() {
+	step "Build (cache: $CACHE)"
+	local name
+	for name in $SOURCES; do
+		build_src "$name"
+	done
+	install_p10k
+}
+
+# ---------------------------------------------------------------- config
+
+# home_units: what gets linked/copied, relative to home/. Whole directories
+# under .config (so new files in ~/.config/nvim end up in the repo), single
+# files everywhere else.
+home_units() {
+	(
+		cd "$REPO/home"
+		find . -mindepth 1 -maxdepth 1 -type f
+		[[ ! -d .config ]] || find .config -mindepth 1 -maxdepth 1
+		[[ ! -d .local/bin ]] || find .local/bin -mindepth 1 -maxdepth 1 -type f
+	) | sed 's|^\./||' | LC_ALL=C sort
+}
+
+# mkdir_home DIR: create DIR (under the home) and parents, owned by the user
+mkdir_home() {
+	local dir=$1 parts=()
+	while [[ ! -d $dir && $dir != "$TARGET_HOME" && $dir == "$TARGET_HOME"/* ]]; do
+		parts=("$dir" ${parts[@]+"${parts[@]}"})
+		dir=$(dirname "$dir")
+	done
+	for dir in ${parts[@]+"${parts[@]}"}; do
+		as_home mkdir "$dir"
+		chown_user "$dir"
+	done
+}
+
+# backup PATH: move an existing PATH aside
+backup() {
+	local bak
+	bak="$1.bak-$(date +%Y%m%d-%H%M%S)"
+	info "  backup $1 -> $(basename "$bak")"
+	as_home mv "$1" "$bak"
+}
+
+# place_unit REL: link (or copy) home/REL to ~/REL
+place_unit() {
+	local rel=$1 src=$REPO/home/$1 dst=$TARGET_HOME/$1
+	mkdir_home "$(dirname "$dst")"
+	if ((COPY)); then
+		if [[ ! -L $dst && -e $dst ]] && diff -r -q "$src" "$dst" >/dev/null 2>&1; then
+			return # same content
+		fi
+		if [[ -L $dst || -e $dst ]]; then
+			if [[ -L $dst && $(readlink "$dst") == "$src" ]]; then
+				as_home rm "$dst" # our own link from an earlier symlink install
+			else
+				backup "$dst"
+			fi
+		fi
+		info "  copy $rel"
+		as_home cp -R "$src" "$dst"
+	else
+		[[ -L $dst && $(readlink "$dst") == "$src" ]] && return
+		if [[ -L $dst || -e $dst ]]; then
+			backup "$dst"
+		fi
+		info "  link $rel"
+		as_home ln -s "$src" "$dst"
+	fi
+	chown_user -R "$dst"
+}
+
+place_home() {
+	local rel
+	info "home: $TARGET_HOME ($( ((COPY)) && echo copies || echo "symlinks into $REPO/home"))"
+	while IFS= read -r rel; do
+		place_unit "$rel"
+	done < <(home_units)
+}
+
+place_system() {
+	local rel src dst
+	info "system: ${ROOT:-/}"
+	while IFS= read -r rel; do
+		src=$REPO/system/$rel dst=$ROOT/$rel
+		cmp -s "$src" "$dst" && continue
+		info "  $rel"
+		as_root install -D -m 644 "$src" "$dst"
+	done < <(cd "$REPO/system" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
+}
+
+set_shell() {
+	local zsh=/usr/bin/zsh
+	if [[ $TARGET_SHELL == "$zsh" || $TARGET_SHELL == /bin/zsh ]]; then
+		info "login shell: zsh already"
+		return
+	fi
+	info "login shell: $TARGET_SHELL -> $zsh"
+	if [[ -n $ROOT ]]; then
+		as_root usermod -R "$ROOT" -s "$zsh" "$TARGET_USER"
+	else
+		as_root chsh -s "$zsh" "$TARGET_USER"
+	fi
+}
+
+enable_network() {
+	local unit=NetworkManager.service other
+	if [[ -n $ROOT ]]; then
+		as_root systemctl --root="$ROOT" enable "$unit"
+		return
+	fi
+	if systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+		info "network: NetworkManager already enabled"
+		return
+	fi
+	# don't fight whatever already runs the network on this machine
+	for other in systemd-networkd iwd dhcpcd connman netctl; do
+		if systemctl is-enabled --quiet "$other" 2>/dev/null; then
+			warn "$other is enabled here, so NetworkManager is left off; switch by hand if you want it"
+			return
+		fi
+	done
+	info "network: enabling NetworkManager"
+	as_root systemctl enable --now "$unit"
+}
+
+configure() {
+	step "Config"
+	place_home
+	place_system
+	set_shell
+	enable_network
+}
+
+# ---------------------------------------------------------------- user tools
+
+user_tools() {
+	step "User tools (for $TARGET_USER)"
+	local script=$REPO/scripts/nvim-bootstrap.lua
+	# not /tmp: arch-chroot mounts an empty tmpfs over the root's /tmp, which
+	# would hide the copy made there from outside
+	local tmp=/var/tmp/wayland-lazy-setup-nvim-bootstrap.lua
+
+	info "gitstatusd for the powerlevel10k prompt"
+	as_user "$P10K_DIR/gitstatus/install"
+
+	info "jupytext (uv tool)"
+	as_user uv tool install --quiet jupytext
+
+	info "nvim: plugins, treesitter parsers, Mason LSPs (takes a while)"
+	if [[ -n $ROOT ]]; then
+		as_root install -m 644 "$script" "$ROOT$tmp"
+		script=$tmp
+	fi
+	# --cmd: it has to start before init.lua (see the script). If it can't be
+	# loaded, quit: headless nvim would otherwise go on starting up and then
+	# wait forever, as nothing would be left to tell it to exit.
+	# shellcheck disable=SC2016 # $NVIM_BOOTSTRAP is for nvim to expand
+	local load='try | execute "luafile" fnameescape($NVIM_BOOTSTRAP) | catch | echo v:exception .. "\n" | cquit 2 | endtry'
+	if ! as_user env NVIM_BOOTSTRAP="$script" nvim --headless --cmd "$load" </dev/null; then
+		[[ -z $ROOT ]] || as_root rm -f "$ROOT$tmp"
+		die "nvim bootstrap failed (see above); re-run, or skip it with --no-user-tools"
+	fi
+	[[ -z $ROOT ]] || as_root rm -f "$ROOT$tmp"
+}
+
+# ---------------------------------------------------------------- main
+
+main() {
+	parse_args "$@"
+	preflight
+
+	step "wayland-lazy-setup"
+	info "target: ${ROOT:-this machine}, user: $TARGET_USER"
+	info "steps: $( ((DO_PACKAGES)) && printf 'packages ')$( ((DO_BUILD)) && printf 'build ')$( ((DO_CONFIG)) && printf 'config ')$( ((DO_USER_TOOLS)) && printf 'user-tools')"
+	((DRY_RUN)) && info "dry run: nothing will be changed"
+	confirm "Go ahead?" || die "cancelled"
+
+	((DO_PACKAGES)) && install_packages
+	resolve_user # after packages: pacstrap may have just created the target
+	((DO_BUILD)) && build_all
+	((DO_CONFIG)) && configure
+	((DO_USER_TOOLS)) && user_tools
+
+	step "Done"
+	if [[ -z $ROOT ]]; then
+		info "Log in on tty1 and dwl starts by itself."
+		info "Super+Return terminal, Super+Space wmenu, Super+Shift+Q leaves dwl."
+	fi
+}
+
+# sourcing (tests) defines the functions without running anything
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+	main "$@"
+fi

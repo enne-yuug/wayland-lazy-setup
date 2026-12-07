@@ -1,0 +1,210 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Mon, 7 Dec 2026 18:44:14 +0000
+Subject: [PATCH 6/8] dwmac commands: match the Mac's dwmac key behaviour
+
+focusdir (focus next|prev, no wrap), swapstack (swap next|prev, focus
+stays, no wrap), tomaster (move-node-to-master, no-op on the master),
+movefloat / resizefloat (move left|right and resize smart: floating
+windows only), tagview (move-node-to-workspace N + workspace N, window
+lands at the bottom of N's stack). setmfact clamps to 5-95% like dwmac
+instead of refusing past 10-90%. Ported from the x11 setup's dwm patch.
+---
+ dwl.c | 167 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 164 insertions(+), 3 deletions(-)
+
+diff --git a/dwl.c b/dwl.c
+index ba48c27..e962df0 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -444,6 +444,13 @@ static Monitor *xytomon(double x, double y);
+ static void xytonode(double x, double y, struct wlr_surface **psurface,
+ 		Client **pc, LayerSurface **pl, double *nx, double *ny);
+ static void zoom(const Arg *arg);
++/* dwmac commands */
++static void focusdir(const Arg *arg);
++static void movefloat(const Arg *arg);
++static void resizefloat(const Arg *arg);
++static void swapstack(const Arg *arg);
++static void tagview(const Arg *arg);
++static void tomaster(const Arg *arg);
+ 
+ /* variables */
+ static pid_t child_pid = -1;
+@@ -3199,9 +3206,8 @@ setmfact(const Arg *arg)
+ 	if (!arg || !selmon || !selmon->lt[selmon->sellt]->arrange)
+ 		return;
+ 	f = arg->f < 1.0f ? arg->f + selmon->mfact : arg->f - 1.0f;
+-	if (f < 0.1 || f > 0.9)
+-		return;
+-	selmon->mfact = f;
++	/* dwmac clamps the master area to 5-95% */
++	selmon->mfact = MAX(0.05f, MIN(0.95f, f));
+ 	arrange(selmon);
+ }
+ 
+@@ -4257,6 +4263,161 @@ zoom(const Arg *arg)
+ 	arrange(selmon);
+ }
+ 
++/*
++ * dwmac commands: the same behaviour as the Mac's dwmac (hillyu/Dwmac 0.2.1)
++ * bindings, which differ from stock dwl in small ways. Ported from the x11
++ * setup's dwm patch.
++ */
++
++static int
++canfloatmove(const Client *c)
++{
++	return c && c->mon && !c->isfullscreen
++			&& (c->isfloating || !c->mon->lt[c->mon->sellt]->arrange);
++}
++
++static int
++istiled(const Client *c)
++{
++	return VISIBLEON(c, selmon) && !c->isfloating && !c->isfullscreen;
++}
++
++/* `focus next|prev`: like focusstack(), but stops at the ends (dwmac's
++ * default --boundaries-action stop) instead of wrapping around */
++void
++focusdir(const Arg *arg)
++{
++	Client *c, *sel = focustop(selmon);
++
++	if (!sel || (sel->isfullscreen && !client_has_children(sel)))
++		return;
++	if (arg->i > 0) {
++		wl_list_for_each(c, &sel->link, link) {
++			if (&c->link == &clients)
++				return; /* the end of the stack */
++			if (VISIBLEON(c, selmon))
++				break;
++		}
++	} else {
++		wl_list_for_each_reverse(c, &sel->link, link) {
++			if (&c->link == &clients)
++				return;
++			if (VISIBLEON(c, selmon))
++				break;
++		}
++	}
++	focusclient(c, NULL, 1);
++}
++
++/* `move left|right|up|down`: floating windows only, fixed 50px steps in
++ * dwmac; here arg->i is the x step */
++void
++movefloat(const Arg *arg)
++{
++	Client *c = focustop(selmon);
++
++	if (!canfloatmove(c))
++		return;
++	resize(c, (struct wlr_box){.x = c->geom.x + arg->i, .y = c->geom.y,
++			.width = c->geom.width, .height = c->geom.height}, 1);
++}
++
++/* `resize smart +-N`: floating windows only, changes the width */
++void
++resizefloat(const Arg *arg)
++{
++	Client *c = focustop(selmon);
++
++	if (!canfloatmove(c))
++		return;
++	resize(c, (struct wlr_box){.x = c->geom.x, .y = c->geom.y,
++			.width = MAX(c->geom.width + arg->i, 10 + 2 * (int)c->bw),
++			.height = c->geom.height}, 1);
++}
++
++/* `swap next|prev`: swap the focused tiled window with its tiled
++ * neighbour, focus stays on it, no wrap-around */
++void
++swapstack(const Arg *arg)
++{
++	Client *c, *sel = focustop(selmon);
++	struct wl_list *selprev, *cprev;
++
++	if (!sel || !istiled(sel) || !selmon->lt[selmon->sellt]->arrange)
++		return;
++	if (arg->i > 0) {
++		wl_list_for_each(c, &sel->link, link) {
++			if (&c->link == &clients)
++				return;
++			if (istiled(c))
++				break;
++		}
++	} else {
++		wl_list_for_each_reverse(c, &sel->link, link) {
++			if (&c->link == &clients)
++				return;
++			if (istiled(c))
++				break;
++		}
++	}
++
++	/* swap the two links; next to each other, one move does it */
++	selprev = sel->link.prev;
++	cprev = c->link.prev;
++	if (selprev == &c->link) {
++		wl_list_remove(&sel->link);
++		wl_list_insert(cprev, &sel->link);
++	} else if (cprev == &sel->link) {
++		wl_list_remove(&c->link);
++		wl_list_insert(selprev, &c->link);
++	} else {
++		wl_list_remove(&sel->link);
++		wl_list_insert(cprev, &sel->link);
++		wl_list_remove(&c->link);
++		wl_list_insert(selprev, &c->link);
++	}
++	arrange(selmon);
++}
++
++/* `move-node-to-workspace N` + `workspace N`: the window goes to the end
++ * of tag N's stack (dwmac binds it at INDEX_BIND_LAST) and we follow it */
++void
++tagview(const Arg *arg)
++{
++	Client *sel = focustop(selmon);
++
++	if (!sel || !(arg->ui & TAGMASK))
++		return;
++	if ((arg->ui & TAGMASK) != selmon->tagset[selmon->seltags]) {
++		wl_list_remove(&sel->link);
++		wl_list_insert(clients.prev, &sel->link);
++	}
++	tag(arg);
++	view(arg);
++	focusclient(sel, NULL, 1);
++}
++
++/* `move-node-to-master`: promote the focused tiled window; unlike zoom()
++ * it does nothing when the window already is the master */
++void
++tomaster(const Arg *arg)
++{
++	Client *c, *sel = focustop(selmon);
++
++	if (!sel || !istiled(sel) || !selmon->lt[selmon->sellt]->arrange)
++		return;
++	wl_list_for_each(c, &clients, link) {
++		if (istiled(c))
++			break; /* the master; sel at the latest */
++	}
++	if (c == sel)
++		return;
++	wl_list_remove(&sel->link);
++	wl_list_insert(&clients, &sel->link);
++	focusclient(sel, NULL, 1);
++	arrange(selmon);
++}
++
+ #ifdef XWAYLAND
+ void
+ activatex11(struct wl_listener *listener, void *data)
+-- 
+2.54.0 (Apple Git-157)
+

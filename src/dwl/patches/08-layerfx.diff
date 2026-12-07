@@ -1,0 +1,101 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Mon, 7 Dec 2026 18:46:30 +0000
+Subject: [PATCH 8/8] layer effects: the launcher looks like the bar
+
+Layer surfaces above the windows (wmenu) get the cached blur of the
+background layer behind them, the same blur as the bar, so a launcher
+drawn in the bar's translucent colours over the bar looks like the bar
+itself. Those that lie along the bar's screen edge the way the bar does
+(anchored to it and both sides) also get the bar's rounded corners.
+---
+ dwl.c | 38 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+diff --git a/dwl.c b/dwl.c
+index 0aee9a5..fa9874f 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -211,6 +211,7 @@ typedef struct {
+ 	struct wlr_scene_tree *scene;
+ 	struct wlr_scene_tree *popups;
+ 	struct wlr_scene_layer_surface_v1 *scene_layer;
++	struct wlr_scene_blur *blur;
+ 	struct wl_list link;
+ 	int mapped;
+ 	struct wlr_layer_surface_v1 *layer_surface;
+@@ -373,6 +374,8 @@ static void keypress(struct wl_listener *listener, void *data);
+ static void keypressmod(struct wl_listener *listener, void *data);
+ static int keyrepeat(void *data);
+ static void killclient(const Arg *arg);
++static void layerfx(LayerSurface *l);
++static void layerroundbuffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *data);
+ static void locksession(struct wl_listener *listener, void *data);
+ static void mapnotify(struct wl_listener *listener, void *data);
+ static void maximizenotify(struct wl_listener *listener, void *data);
+@@ -745,6 +748,7 @@ arrangelayer(Monitor *m, struct wl_list *list, struct wlr_box *usable_area, int
+ 
+ 		wlr_scene_layer_surface_v1_configure(l->scene_layer, &full_area, usable_area);
+ 		wlr_scene_node_set_position(&l->popups->node, l->scene->node.x, l->scene->node.y);
++		layerfx(l);
+ 	}
+ }
+ 
+@@ -1239,6 +1243,8 @@ commitlayersurfacenotify(struct wl_listener *listener, void *data)
+ 	/* The cached blur of the background layer must be redrawn when it changes */
+ 	if (scene_layer == layers[LyrBg] || l->scene->node.parent == layers[LyrBg])
+ 		wlr_scene_optimized_blur_mark_dirty(l->mon->blur);
++	/* The blur follows the surface's size, which a new buffer may change */
++	layerfx(l);
+ 
+ 	if (layer_surface->current.committed == 0 && l->mapped == layer_surface->surface->mapped)
+ 		return;
+@@ -1457,6 +1463,10 @@ createlayersurface(struct wl_listener *listener, void *data)
+ 	l->mon = layer_surface->output->data;
+ 	l->scene_layer = wlr_scene_layer_surface_v1_create(scene_layer, layer_surface);
+ 	l->scene = l->scene_layer->tree;
++	/* see layerfx() */
++	l->blur = wlr_scene_blur_create(l->scene, 0, 0);
++	wlr_scene_blur_set_should_only_blur_bottom_layer(l->blur, 1);
++	wlr_scene_node_lower_to_bottom(&l->blur->node);
+ 	l->popups = surface->data = wlr_scene_tree_create(layer_surface->current.layer
+ 			< ZWLR_LAYER_SHELL_V1_LAYER_TOP ? layers[LyrTop] : scene_layer);
+ 	l->scene->node.data = l->popups->node.data = l;
+@@ -2415,6 +2425,34 @@ killclient(const Arg *arg)
+ 		client_send_close(sel);
+ }
+ 
++void
++layerfx(LayerSurface *l)
++{
++	/* Layer surfaces above the windows (wmenu) get the bar's look: the
++	 * cached blur of the background layer behind them, so a translucent
++	 * one looks like the bar, and the bar's rounded corners if they lie
++	 * along the bar's screen edge the way the bar does */
++	struct wlr_layer_surface_v1_state *s = &l->layer_surface->current;
++	struct wlr_surface *surface = l->layer_surface->surface;
++	uint32_t along = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT
++			| (topbar ? ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP : ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM);
++	int r = s->anchor == along ? bar_corner_radius : 0;
++	struct fx_corner_radii corners = topbar ? corner_radii_new(0, 0, r, r)
++			: corner_radii_new(r, r, 0, 0);
++
++	wlr_scene_node_set_enabled(&l->blur->node, s->layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP
++			&& blur_data.num_passes > 0);
++	wlr_scene_blur_set_size(l->blur, surface->current.width, surface->current.height);
++	wlr_scene_blur_set_corner_radii(l->blur, corners);
++	wlr_scene_node_for_each_buffer(&l->scene->node, layerroundbuffer, &corners);
++}
++
++void
++layerroundbuffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *data)
++{
++	wlr_scene_buffer_set_corner_radii(buffer, *(struct fx_corner_radii *)data);
++}
++
+ void
+ locksession(struct wl_listener *listener, void *data)
+ {
+-- 
+2.54.0 (Apple Git-157)
+

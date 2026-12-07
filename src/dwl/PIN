@@ -1,0 +1,6 @@
+# Upstream source install.sh builds from. KEY=value lines, read (not sourced) by install.sh.
+# dwl main, not the 0.9 release: patches/01-scenefx.diff (blur, rounded corners,
+# shadows) needs main's scene changes. Still wlroots 0.20, as Arch packages it.
+url=https://codeberg.org/dwl/dwl
+ref=main
+commit=6aab5b0f4ebf5145e5d0f485a155e9b2aca8db68
