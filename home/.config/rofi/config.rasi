@@ -23,6 +23,12 @@ configuration {
 	kb-row-down:      "Down,Control+j";
 	kb-accept-entry:  "Control+m,Return,KP_Enter";
 	kb-remove-to-eol: "Control+Shift+e";
+	/* vim-ish paging: Ctrl+d / Ctrl+u a page down / up; their defaults
+	 * (delete next char, delete to line start) move out of the way */
+	kb-page-next:            "Page_Down,Control+d";
+	kb-page-prev:            "Page_Up,Control+u";
+	kb-remove-char-forward:  "Delete";
+	kb-remove-to-sol:        "Control+Shift+u";
 }
 
 /* Fallback: Monokai, as in src/dwl/config.h (the Mac's sketchybar/colors.sh) */

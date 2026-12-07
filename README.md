@@ -119,7 +119,7 @@ and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
 | zsh + zplug | zsh + pacman plugins | The same `.zshrc`: powerlevel10k with your `.p10k.zsh`, autosuggestions, syntax highlighting, vi mode with `jk`, cursor shapes. |
 | `~/.config/nvim` | `home/.config/nvim` | Copied verbatim, plus two Linux-only tweaks (below). Plugins are pinned by `lazy-lock.json`; the Python REPL stack and LSPs are pre-installed. |
 | Polish Pro + U.S. | `pl` in `src/dwl/config.h` | The US layout with Polish letters on AltGr. |
-| desktop picture | `swaybg` in `~/.local/bin/dwl-startup` | The image is `system/usr/share/backgrounds/wayland-lazy-setup/wallpaper.jpg`, scaled to fill each monitor. It shows on empty workspaces and in the gaps, and blurred behind the bar and the terminal. To change it, replace that file and re-run `./install.sh`. |
+| desktop picture | `swaybg` via `~/.local/bin/wallpaper` | My wallpapers from the laptop's `~/walls`, in `system/usr/share/backgrounds/wayland-lazy-setup/` (scaled down to fit 3840×2400, JPEG quality 90). A random one at each login until you pick one (see Wallpaper below), scaled to fill each monitor. It shows on empty workspaces and in the gaps, and blurred behind the bar and the terminal. To add more, drop images in that folder and re-run `./install.sh`. |
 | natural scrolling | `src/dwl/patches/07-input.diff` + `config.h` | Touchpads scroll naturally; tap-to-click is off, as on the Mac. Mice use a flat acceleration profile; TrackPoints keep the adaptive one. |
 
 The blur is cheap: the bar and tiled windows reuse one cached blur of the
@@ -167,7 +167,10 @@ Ctrl+Shift+C/V copy/paste, Ctrl+Shift+O picks a URL on screen to open.
 
 ## Wallpaper
 
-`wallpaper IMAGE` switches the wallpaper and remembers it for the next login.
+At each login the wallpaper is a random image from
+`/usr/share/backgrounds/wayland-lazy-setup/`. `wallpaper IMAGE` switches to
+IMAGE and keeps it at every login; `wallpaper --random` switches to another
+random one and goes back to random at login.
 The launcher, the bar and the window borders take their colours from it:
 ImageMagick picks a dark background, a light text colour and an accent, and
 writes them to `~/.cache/wayland-lazy-setup/` as `colors.rasi` (rofi reads it
@@ -175,8 +178,7 @@ each time it opens) and `dwl-colors` (dwl watches it and recolours the bar and
 borders at once, `src/dwl/patches/09-theme.diff`). The accent takes the place
 of the Mac's green: the selected workspace, the focused window's border and the
 launcher's selected row. `wallpaper --colors` redoes the colours. The status
-colours (red when muted or low, yellow on AC) stay as they are. Without a remembered image it's the default in
-`/usr/share/backgrounds/wayland-lazy-setup/`.
+colours (red when muted or low, yellow on AC) stay as they are.
 
 ## Keeping it in sync
 

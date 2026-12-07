@@ -2,9 +2,13 @@
 # wallpaper: set the wallpaper and colour the desktop after it: the launcher
 # (rofi), the bar and the window borders.
 #
-#   wallpaper           show the remembered wallpaper (dwl-startup runs this;
-#                       swaybg replaces it, so dwl stops swaybg on exit)
-#   wallpaper IMAGE     switch to IMAGE now and remember it for next login
+#   wallpaper           at login (dwl-startup runs this): the chosen image,
+#                       or a random one from /usr/share/backgrounds/
+#                       wayland-lazy-setup/ if none is chosen; swaybg then
+#                       replaces this script, so dwl stops it on exit
+#   wallpaper IMAGE     switch to IMAGE now and keep it at every login
+#   wallpaper --random  switch to another random one now, and go back to a
+#                       random one at every login
 #   wallpaper --colors  only redo the colours of the current wallpaper
 #
 # The colours go to ~/.cache/wayland-lazy-setup/: colors.rasi, which
@@ -15,10 +19,11 @@
 
 set -eu
 
-default=/usr/share/backgrounds/wayland-lazy-setup/wallpaper.jpg
+walls=${WALLPAPER_DIR:-/usr/share/backgrounds/wayland-lazy-setup} # override for testing
 state=${XDG_STATE_HOME:-$HOME/.local/state}/wayland-lazy-setup
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/wayland-lazy-setup
-current=$state/wallpaper # symlink to the chosen image
+chosen=$state/wallpaper # symlink: the image picked with `wallpaper IMAGE`
+shown=$state/shown      # symlink: the image on screen now
 
 # colors IMAGE: write $cache/colors.rasi and $cache/dwl-colors from IMAGE's
 # palette
@@ -91,43 +96,76 @@ colors() {
 	mv "$cache/dwl-colors.new" "$cache/dwl-colors"
 }
 
-# the image to show: the remembered one, else the default
+# random: an image from $walls, not the one on screen if there's another
+random() {
+	now=$(readlink -f "$shown" 2>/dev/null || true)
+	find "$walls" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' \
+		-o -iname '*.png' -o -iname '*.webp' \) 2>/dev/null |
+		awk -v now="$now" '$0 != now { print; n++ } END { if (!n && now != "") print now }' |
+		shuf -n 1
+}
+
+# pick: the chosen image, else a random one
 pick() {
-	if [ -r "$current" ]; then
-		readlink -f "$current"
-	elif [ -r "$default" ]; then
-		echo "$default"
+	if [ -r "$chosen" ]; then
+		readlink -f "$chosen"
+	else
+		random
+	fi
+}
+
+# remember IMAGE as the one on screen
+mark() {
+	mkdir -p "$state"
+	ln -sfn "$1" "$shown"
+}
+
+# show IMAGE now: colours, then a new swaybg in place of the old one
+show() {
+	colors "$1" # fails on a non-image, before anything changes
+	mark "$1"
+	if [ -n "${WAYLAND_DISPLAY-}" ]; then
+		# the new swaybg draws before the old one goes, so no flash
+		old=$(pgrep -u "$(id -u)" -x swaybg || true)
+		setsid -f swaybg -m fill -i "$1" </dev/null >/dev/null 2>&1
+		[ -z "$old" ] || { sleep 0.5; kill $old 2>/dev/null || true; }
 	fi
 }
 
 case ${1-} in
 -h | --help)
-	sed -n '2,11s/^# \{0,1\}//p' "$0"
+	sed -n '2,17s/^# \{0,1\}//p' "$0"
 	exit
 	;;
 --colors)
-	img=$(pick)
+	img=$(readlink -f "$shown" 2>/dev/null || true)
+	[ -r "$img" ] || img=$(pick)
 	[ -n "$img" ] || { echo "wallpaper: no wallpaper set" >&2; exit 1; }
 	colors "$img"
+	;;
+--random)
+	img=$(random)
+	[ -n "$img" ] || { echo "wallpaper: no images in $walls" >&2; exit 1; }
+	rm -f "$chosen"
+	show "$img"
 	;;
 "")
 	# login: colours first, so the launcher matches from the start
 	img=$(pick)
 	[ -n "$img" ] || exit 0 # dwl's root colour shows instead
 	colors "$img" || echo "wallpaper: couldn't read colours from $img" >&2
+	mark "$img"
 	exec swaybg -m fill -i "$img" </dev/null
+	;;
+-*)
+	echo "wallpaper: unknown option $1 (see --help)" >&2
+	exit 1
 	;;
 *)
 	[ -r "$1" ] || { echo "wallpaper: can't read $1" >&2; exit 1; }
 	img=$(readlink -f "$1")
-	colors "$img" # fails on a non-image, before anything changes
+	show "$img"
 	mkdir -p "$state"
-	ln -sfn "$img" "$current"
-	if [ -n "${WAYLAND_DISPLAY-}" ]; then
-		# the new swaybg draws before the old one goes, so no flash
-		old=$(pgrep -u "$(id -u)" -x swaybg || true)
-		setsid -f swaybg -m fill -i "$img" </dev/null >/dev/null 2>&1
-		[ -z "$old" ] || { sleep 0.5; kill $old 2>/dev/null || true; }
-	fi
+	ln -sfn "$img" "$chosen"
 	;;
 esac
