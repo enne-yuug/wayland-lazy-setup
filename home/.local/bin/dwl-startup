@@ -7,9 +7,9 @@
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
 
 # Wallpaper: on empty workspaces, behind the 15px gaps, and blurred behind
-# the bar and the terminal, like the Mac's. swaybg scales it to fill each
-# monitor, cropping the edges. If the image is missing, dwl's root colour
-# shows instead: the same dark tone as the nvim panels (colorscheme.lua
-# panel_bg).
-wallpaper=/usr/share/backgrounds/wayland-lazy-setup/wallpaper.jpg
-[ -r "$wallpaper" ] && exec swaybg -m fill -i "$wallpaper" </dev/null
+# the bar and the terminal, like the Mac's. `wallpaper` colours the launcher
+# after it, then becomes swaybg, which scales it to fill each monitor,
+# cropping the edges. `wallpaper IMAGE` switches it. With no image, dwl's
+# root colour shows instead: the same dark tone as the nvim panels
+# (colorscheme.lua panel_bg).
+exec wallpaper

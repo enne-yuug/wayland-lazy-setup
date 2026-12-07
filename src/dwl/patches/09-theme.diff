@@ -1,0 +1,213 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Mon, 7 Dec 2026 22:29:59 +0000
+Subject: [PATCH 9/9] theme: the bar's and borders' colours from a file, live
+
+dwl reads the bar's colours (normal and selected) and the borders'
+(focused and the rest) from themefile in config.h, under
+$XDG_CACHE_HOME or ~/.cache, at startup and again whenever it changes:
+the directory is watched with inotify on dwl's event loop, so whatever
+writes the file (~/.local/bin/wallpaper, from the wallpaper's colours)
+needs no signal or IPC, and the programs dwl starts inherit no blocked
+signals. Lines are "key #rrggbb[aa]"; a missing file or key keeps
+config.h's colour.
+---
+ dwl.c | 136 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 136 insertions(+)
+
+diff --git a/dwl.c b/dwl.c
+index 4f99a2f..12f4814 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -15,6 +15,8 @@
+ #include <signal.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <sys/inotify.h>
++#include <sys/stat.h>
+ #include <sys/wait.h>
+ #include <time.h>
+ #include <unistd.h>
+@@ -415,6 +417,9 @@ static void setmonoff(struct wlr_output *wlr_output, int off);
+ static void setpsel(struct wl_listener *listener, void *data);
+ static void setsel(struct wl_listener *listener, void *data);
+ static void setup(void);
++static void loadtheme(void);
++static void setuptheme(void);
++static int themein(int fd, uint32_t mask, void *data);
+ static struct wlr_scene_node *snapshot(struct wlr_scene_node *node,
+ 		struct wlr_scene_tree *parent, void *data);
+ static void spawn(const Arg *arg);
+@@ -524,6 +529,11 @@ static struct wl_array offmons; /* char *, names of outputs turned off by client
+ /* bar: status text, read line by line from stdin (e.g. `dwl-status | dwl`) */
+ static char stext[1024];
+ static struct wl_event_source *status_event_source;
++
++/* theme: colours from a file (themefile in config.h), reread when it changes */
++static char themepath[PATH_MAX];
++static int theme_fd = -1;
++static struct wl_event_source *theme_event_source;
+ static const struct wlr_buffer_impl buffer_impl = {
+ 	.destroy = bufdestroy,
+ 	.begin_data_ptr_access = bufdatabegin,
+@@ -1095,6 +1105,10 @@ cleanup(void)
+ 	wl_array_release(&offmons);
+ 	if (status_event_source)
+ 		wl_event_source_remove(status_event_source);
++	if (theme_event_source)
++		wl_event_source_remove(theme_event_source);
++	if (theme_fd >= 0)
++		close(theme_fd);
+ 
+ 	wl_display_destroy(dpy);
+ 	/* Destroy after the wayland display (when the monitors are already destroyed)
+@@ -2453,6 +2467,60 @@ layerroundbuffer(struct wlr_scene_buffer *buffer, int sx, int sy, void *data)
+ 	wlr_scene_buffer_set_corner_radii(buffer, *(struct fx_corner_radii *)data);
+ }
+ 
++void
++loadtheme(void)
++{
++	/* Lines "key #rrggbb[aa]"; unknown themekeys and other lines are skipped, and
++	 * a key that's missing keeps its colour from config.h */
++	static const struct { const char *key; uint32_t *bar; float *rgba; } themekeys[] = {
++		{ "bar-bg",        &colors[SchemeNorm][ColBg], NULL },
++		{ "bar-fg",        &colors[SchemeNorm][ColFg], NULL },
++		{ "sel-bg",        &colors[SchemeSel][ColBg],  NULL },
++		{ "sel-fg",        &colors[SchemeSel][ColFg],  NULL },
++		{ "border-focus",  NULL, focuscolor },
++		{ "border-normal", NULL, bordercolor },
++	};
++	char line[128], key[32], hex[16];
++	size_t i, n;
++	uint32_t v;
++	Client *c;
++	FILE *f;
++
++	if (!*themepath || !(f = fopen(themepath, "r")))
++		return;
++	while (fgets(line, sizeof(line), f)) {
++		if (sscanf(line, "%31s #%15s", key, hex) != 2)
++			continue;
++		n = strspn(hex, "0123456789abcdefABCDEF");
++		if (hex[n] || (n != 6 && n != 8))
++			continue;
++		v = (uint32_t)strtoul(hex, NULL, 16);
++		if (n == 6)
++			v = v << 8 | 0xff;
++		for (i = 0; i < LENGTH(themekeys); i++) {
++			if (strcmp(key, themekeys[i].key))
++				continue;
++			if (themekeys[i].bar) {
++				*themekeys[i].bar = v;
++			} else {
++				themekeys[i].rgba[0] = ((v >> 24) & 0xff) / 255.0f;
++				themekeys[i].rgba[1] = ((v >> 16) & 0xff) / 255.0f;
++				themekeys[i].rgba[2] = ((v >> 8) & 0xff) / 255.0f;
++				themekeys[i].rgba[3] = (v & 0xff) / 255.0f;
++			}
++		}
++	}
++	fclose(f);
++
++	wl_list_for_each(c, &clients, link) {
++		if (client_is_unmanaged(c) || !c->border)
++			continue;
++		client_set_border_color(c, c->isurgent ? urgentcolor
++				: c == focused_client ? focuscolor : bordercolor);
++	}
++	drawbars();
++}
++
+ void
+ locksession(struct wl_listener *listener, void *data)
+ {
+@@ -3323,6 +3391,50 @@ setsel(struct wl_listener *listener, void *data)
+ 	wlr_seat_set_selection(seat, event->source, event->serial);
+ }
+ 
++void
++setuptheme(void)
++{
++	/* themefile is under $XDG_CACHE_HOME (or ~/.cache). Its directory is
++	 * watched rather than the file: the file may not exist yet, and it's
++	 * replaced (renamed over) rather than written in place */
++	const char *cache = getenv("XDG_CACHE_HOME"), *home = getenv("HOME");
++	char dir[PATH_MAX], *p;
++	int n;
++
++	if (cache && *cache == '/')
++		n = snprintf(themepath, sizeof(themepath), "%s/%s", cache, themefile);
++	else if (home && *home == '/')
++		n = snprintf(themepath, sizeof(themepath), "%s/.cache/%s", home, themefile);
++	else
++		return;
++	if (n < 0 || n >= (int)sizeof(themepath) || !strchr(themefile, '/')) {
++		themepath[0] = '\0';
++		return;
++	}
++	loadtheme();
++
++	memcpy(dir, themepath, sizeof(dir));
++	*strrchr(dir, '/') = '\0';
++	for (p = dir + 1; *p; p++) { /* mkdir -p */
++		if (*p != '/')
++			continue;
++		*p = '\0';
++		mkdir(dir, 0755);
++		*p = '/';
++	}
++	mkdir(dir, 0755);
++
++	if ((theme_fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC)) < 0)
++		return;
++	if (inotify_add_watch(theme_fd, dir, IN_CLOSE_WRITE | IN_MOVED_TO) < 0) {
++		close(theme_fd);
++		theme_fd = -1;
++		return;
++	}
++	theme_event_source = wl_event_loop_add_fd(event_loop, theme_fd,
++			WL_EVENT_READABLE, themein, NULL);
++}
++
+ void
+ setup(void)
+ {
+@@ -3552,6 +3664,8 @@ setup(void)
+ 	if (!isatty(STDIN_FILENO) && fd_set_nonblock(STDIN_FILENO) == 0)
+ 		status_event_source = wl_event_loop_add_fd(event_loop,
+ 				STDIN_FILENO, WL_EVENT_READABLE, statusin, NULL);
++	/* The bar's and the borders' colours from the wallpaper, if any */
++	setuptheme();
+ 
+ 	/* Make sure XWayland clients don't connect to the parent X server,
+ 	 * e.g when running in the x11 backend or the wayland backend and the
+@@ -3676,6 +3790,28 @@ startdrag(struct wl_listener *listener, void *data)
+ 		drag->icon->data = &wlr_scene_drag_icon_create(drag_icon, drag->icon)->node;
+ }
+ 
++int
++themein(int fd, uint32_t mask, void *data)
++{
++	char buf[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
++	const char *name = strrchr(themepath, '/') + 1;
++	const struct inotify_event *ev;
++	ssize_t len;
++	char *p;
++	int changed = 0;
++
++	while ((len = read(fd, buf, sizeof(buf))) > 0) {
++		for (p = buf; p < buf + len; p += sizeof(*ev) + ev->len) {
++			ev = (const struct inotify_event *)p;
++			if (ev->len && !strcmp(ev->name, name))
++				changed = 1;
++		}
++	}
++	if (changed)
++		loadtheme();
++	return 0;
++}
++
+ int
+ statusin(int fd, uint32_t mask, void *data)
+ {

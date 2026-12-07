@@ -1,6 +1,6 @@
 # wayland-lazy-setup
 
-My "lazy" Wayland desktop for Arch Linux: **dwl**, **foot**, **wmenu** and
+My "lazy" Wayland desktop for Arch Linux: **dwl**, **foot**, **rofi** and
 **Firefox**, plus zsh and my nvim config, set up to feel like my Mac (dwmac,
 Ghostty, sketchybar, JankyBorders). Unlike its X11 twin, x11-lazy-setup, it
 has the Mac's looks too: the bar and
@@ -26,7 +26,7 @@ The script is safe to re-run. Every step checks first and skips what's done:
 | Step | What it does |
 |---|---|
 | packages | `pacman -Syu --needed` from `packages.txt` + `build-packages.txt` |
-| build | dwl and wmenu from the pinned upstream commit in `src/<name>/PIN`, with `src/<name>/patches/*.diff` (in order) and, for dwl, `src/dwl/config.h`, installed to `/usr/local`. It rebuilds only when PIN, patches or config.h change. powerlevel10k (AUR-only) is installed from a pinned commit to `/usr/local/share/zsh-theme-powerlevel10k`. |
+| build | dwl from the pinned upstream commit in `src/<name>/PIN`, with `src/<name>/patches/*.diff` (in order) and, for dwl, `src/dwl/config.h`, installed to `/usr/local`. It rebuilds only when PIN, patches or config.h change. powerlevel10k (AUR-only) is installed from a pinned commit to `/usr/local/share/zsh-theme-powerlevel10k`. |
 | config | Symlinks `home/` into your home: each file at the top level, each entry of `.config/`, each file of `.local/bin/`. Anything already there is moved aside as `*.bak-<date>`. Then installs `system/` into `/`, makes zsh your login shell, and enables NetworkManager, unless something else (systemd-networkd, iwd, …) already runs the network. |
 | user-tools | nvim plugins (at the `lazy-lock.json` commits), treesitter parsers, Mason LSPs/tools and blink.cmp's matcher, via `scripts/nvim-bootstrap.lua`; `jupytext` (uv tool); gitstatusd for the prompt. |
 
@@ -60,7 +60,7 @@ useradd -R /path/to/airootfs -m -u 1000 -G wheel -s /usr/bin/zsh live
 What changes in this mode:
 
 - Packages go into the root with `pacstrap`. Build dependencies are installed on the host.
-- dwl and wmenu are built on the host and installed with `DESTDIR`.
+- dwl is built on the host and installed with `DESTDIR`.
 - Configs are **copied**, not linked, and owned by the user's uid and gid from the root's `/etc/passwd`.
 - The login shell is set with `usermod -R`, and NetworkManager is enabled with `systemctl --root`.
 - The user-tools step runs inside `arch-chroot` as that user, so the image's nvim works offline.
@@ -115,7 +115,7 @@ and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
 | sketchybar | dwl's own bar + `~/.local/bin/dwl-status` | 32px, Monokai at 90% over the blurred wallpaper (sketchybar's `blur_radius`), square corners. Left: only occupied workspaces, the focused one highlighted green the full height of the bar (stock dwm style). Right: VOLUME, BATTERY, DATE, TIME with the same colours (red when muted or ≤20%, yellow "+" on AC power). Volume updates the moment it changes. |
 | JankyBorders + macOS windows | dwl with scenefx | 5px borders, green on the focused window and a translucent dark one on the rest. 10px rounded corners and soft shadows on every window. |
 | Ghostty | foot | GoMono Nerd Font, the Monokai palette, orange cursor, 20/10px padding, 90% opacity (cells with their own background too, so nvim's floats and sidebars are see-through), the wallpaper blurred behind it, 10000 lines of scrollback (Shift+PgUp/PgDn, mouse wheel), Ctrl+=/−/0 zoom, Shift+Enter sends `ESC CR` like your Ghostty keybind, `COLORTERM=truecolor`. |
-| Spotlight | wmenu + `src/wmenu/patches` | Super+Space. The bar's colours, 32px tall, opening exactly over the bar with its blur. |
+| Spotlight | rofi (`~/.config/rofi/config.rasi`) | Super+Space. A centred box with app icons (Papirus-Dark), fuzzy search, coloured from the current wallpaper (Monokai until then), 90% opaque with the wallpaper blurred behind it and 10px corners. Layout from adi1090x's type-1/style-3, sized as a share of the screen (20.8% × 28.1%: 400×303 at 1080p). |
 | zsh + zplug | zsh + pacman plugins | The same `.zshrc`: powerlevel10k with your `.p10k.zsh`, autosuggestions, syntax highlighting, vi mode with `jk`, cursor shapes. |
 | `~/.config/nvim` | `home/.config/nvim` | Copied verbatim, plus two Linux-only tweaks (below). Plugins are pinned by `lazy-lock.json`; the Python REPL stack and LSPs are pre-installed. |
 | Polish Pro + U.S. | `pl` in `src/dwl/config.h` | The US layout with Polish letters on AltGr. |
@@ -143,7 +143,7 @@ Super is the Mac's Cmd.
 | Super+Shift+− / = | make a floating window narrower / wider by 50px | dwmac |
 | Super+1…0 | workspace 1…10 | dwmac |
 | Super+Shift+1…0 | send window to workspace 1…10 and follow it | dwmac |
-| Super+Space | wmenu (type `firefox`) | added: Spotlight |
+| Super+Space | rofi app launcher (type `firefox`) | added: Spotlight |
 | Super+, / . | focus previous / next monitor | added |
 | Super+Shift+, / . | send window to previous / next monitor | added |
 | Super+Shift+Q | quit dwl (back to tty1) | added |
@@ -165,23 +165,35 @@ Ctrl+Shift+C/V copy/paste, Ctrl+Shift+O picks a URL on screen to open.
   - `swift.lua` drops `xcrun` off macOS.
   - `flutter.lua` opens foot instead of Ghostty off macOS.
 
+## Wallpaper
+
+`wallpaper IMAGE` switches the wallpaper and remembers it for the next login.
+The launcher, the bar and the window borders take their colours from it:
+ImageMagick picks a dark background, a light text colour and an accent, and
+writes them to `~/.cache/wayland-lazy-setup/` as `colors.rasi` (rofi reads it
+each time it opens) and `dwl-colors` (dwl watches it and recolours the bar and
+borders at once, `src/dwl/patches/09-theme.diff`). The accent takes the place
+of the Mac's green: the selected workspace, the focused window's border and the
+launcher's selected row. `wallpaper --colors` redoes the colours. The status
+colours (red when muted or low, yellow on AC) stay as they are. Without a remembered image it's the default in
+`/usr/share/backgrounds/wayland-lazy-setup/`.
+
 ## Keeping it in sync
 
 - **nvim**: `home/.config/nvim` is a copy of the Mac's `~/.config/nvim` git repo. To pick up Mac changes, copy them over again, keeping the two tweaks above, or make the Mac config a submodule. After `:Lazy update` on the Mac, copy `lazy-lock.json` too. The next `./install.sh` restores the plugins on this machine to the new commits.
-- **dwl and wmenu**: to move to a newer upstream, change `commit` (and `tag`, for wmenu) in `src/<name>/PIN`, check the patches still apply, and re-run. The installer refuses to build if a tag no longer points at the pinned commit. dwl follows `main` rather than a release because `01-scenefx.diff` (blur, corners, shadows) needs it; it moves with Arch's `wlroots0.20` and `scenefx` packages.
-- **HiDPI screens**: `wlr-randr --output eDP-1 --scale 1.5` (or similar) for a quick try; to keep it, add a rule for that output to `monrules` in `src/dwl/config.h` and re-run `./install.sh`. foot, wmenu and the bar scale with it.
+- **dwl**: to move to a newer upstream, change `commit` in `src/dwl/PIN`, check the patches still apply, and re-run. dwl follows `main` rather than a release because `01-scenefx.diff` (blur, corners, shadows) needs it; it moves with Arch's `wlroots0.20` and `scenefx` packages.
+- **HiDPI screens**: `wlr-randr --output eDP-1 --scale 1.5` (or similar) for a quick try; to keep it, add a rule for that output to `monrules` in `src/dwl/config.h` and re-run `./install.sh`. foot, rofi and the bar scale with it.
 
 ## Layout
 
 ```
 install.sh                  the only entry point
 packages.txt                pacman packages for the desktop
-build-packages.txt          what building dwl/wmenu needs
+build-packages.txt          what building dwl needs
 src/dwl/                    PIN (upstream url, ref, commit), patches/*.diff, config.h
-src/wmenu/                  PIN (upstream url, tag, commit), patches/*.diff
 src/powerlevel10k/PIN       prompt theme, pinned (AUR-only)
 home/                       mirrors $HOME: .zprofile, .zshrc, .p10k.zsh,
-                            .config/{foot,nvim}, .local/bin/{dwl-status,dwl-startup}
+                            .config/{foot,nvim,rofi}, .local/bin/{dwl-status,dwl-startup,wallpaper}
 system/                     mirrors /: the wallpaper
 scripts/nvim-bootstrap.lua  headless first run of nvim (used by install.sh)
 image/build.sh              live ISO (archiso releng + install.sh --root)

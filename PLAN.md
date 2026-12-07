@@ -25,7 +25,7 @@ The sister repo `x11-lazy-setup` (`~/proj/x11-lazy-setup`, finished 2026-12-07) 
 | Compositor | dwl | Built from source with my `config.h` and patches. Pinned to **main** `6aab5b0`, not v0.9: the scenefx patch needs main |
 | Effects | scenefx 0.5 (`extra/scenefx`) | Drop-in wlr_scene with blur, rounded corners, shadows. **Required:** rounded corners, transparency and blur on the bar and the terminal |
 | wlroots | `wlroots0.20` | What both dwl main and scenefx 0.5 build against |
-| Launcher | wmenu 0.2.0 + a `-H` (line height) patch | Built from source; opens over the bar in the bar's colours |
+| Launcher | rofi (Arch package, native Wayland) + Papirus-Dark icons | Replaced wmenu on 2026-12-07: app icons, adi1090x type-1/style-3 layout in the bar's colours (`home/.config/rofi/config.rasi`) |
 | Terminal | foot | Native Wayland, light. Set up like Ghostty on the Mac |
 | Browser | Firefox | Real browser for realistic day-to-day testing (native Wayland) |
 | Session start | `dwl` launched from tty1 (`~/.zprofile`) | No display manager; suits autologin in a live image |
@@ -45,7 +45,6 @@ wayland-lazy-setup/
 ├── build-packages.txt  # what building dwl needs (host only in --root mode)
 ├── src/
 │   ├── dwl/            # PIN (url, ref, commit) + patches/*.diff + config.h
-│   ├── wmenu/          # PIN (url, tag, commit) + patches/*.diff
 │   └── powerlevel10k/  # PIN only (AUR-only theme, installed from git)
 ├── home/               # mirrors $HOME: .zprofile, .zshrc, .p10k.zsh, .config/{nvim,foot}, .local/bin
 ├── scripts/            # nvim-bootstrap.lua (copy from x11-lazy-setup)
@@ -83,7 +82,7 @@ Use the same interface as x11-lazy-setup:
 
 - **Must have:** rounded corners, transparency and blur on the bar and the terminal.
 - **Bar shape:** the same as the x11 repo: a full-width strip on the top edge, not a floating pill. **Square corners** (the user asked: "dont round the bar corners"); `bar_corner_radius = 0`.
-- **Launcher:** wmenu.
+- **Launcher:** rofi `-show drun` with icons (was wmenu, built from source with a `-H` patch, until 2026-12-07).
 - **Windows:** all of them get rounded corners and shadows.
 - **XWayland:** no.
 - **Network:** NetworkManager (nmtui), as in the x11 repo.
@@ -239,7 +238,8 @@ Everything in the layout above is written. dwl patches (on main `6aab5b0`), one 
 | 05 | warp | the pointer follows keyboard focus (not while on the bar) |
 | 06 | dwmac | focusdir, swapstack, tomaster, movefloat, resizefloat, tagview; mfact clamped to 5–95% |
 | 07 | input | natural scrolling on touchpads only; `accel_profile` for mice, `accel_profile_builtin` for touchpads and TrackPoints (udev `ID_INPUT_POINTINGSTICK`) |
-| 08 | layerfx | layer surfaces above windows (wmenu) get the bar's blur, and its corners if they lie along the bar's edge |
+| 08 | layerfx | layer surfaces above windows (rofi) get the bar's blur; the bar's corners if they lie along the bar's edge, else `corner_radius` |
+| 09 | theme | the bar's and borders' colours from `~/.cache/wayland-lazy-setup/dwl-colors` (written by `wallpaper`), reread live via inotify |
 
 Verified on the Mac:
 - dwl.c with `src/dwl/config.h` passes a syntax-and-types compile (clang, x86_64 Linux target, Arch's headers, protocol headers from a locally built `wayland-scanner`, dwl's own warning flags, gnu17 and gnu23). The only warnings are unused stock commands; install.sh builds with `-Wno-unused-function`.

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# wayland-lazy-setup installer: dwl + foot + wmenu + Firefox, zsh and nvim,
+# wayland-lazy-setup installer: dwl + foot + rofi + Firefox, zsh and nvim,
 # set up like the Mac. Arch Linux. Safe to re-run: finished steps are skipped.
 #
 # ./install.sh --help for usage. Steps, in order:
 #   packages    pacman: packages.txt (+ build-packages.txt where we compile)
-#   build       dwl, wmenu from pinned upstream + src/<name>/patches (+
+#   build       dwl from pinned upstream + src/<name>/patches (+
 #               config.h); powerlevel10k (AUR-only) from a pinned commit
 #   config      home/ into the user's home, system/ into /, zsh as login
 #               shell, NetworkManager enabled
@@ -20,7 +20,7 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PREFIX=/usr/local
 P10K_DIR=$PREFIX/share/zsh-theme-powerlevel10k
 STAMP_DIR=$PREFIX/share/wayland-lazy-setup
-SOURCES="dwl wmenu"
+SOURCES="dwl"
 
 # options
 ROOT=            # "" = this machine; else a target root (chroot / airootfs)
@@ -143,7 +143,7 @@ usage() {
 	cat <<EOF
 Usage: ./install.sh [options]
 
-Sets up dwl, foot, wmenu, Firefox, zsh and nvim with the configs in this repo.
+Sets up dwl, foot, rofi, Firefox, zsh and nvim with the configs in this repo.
 
 Where:
   (default)          this machine, for you (sudo is used for system steps).
@@ -160,7 +160,7 @@ Options:
   -n, --dry-run      print what would be done, change nothing
       --copy         copy configs instead of symlinking (always with --root)
       --no-packages  skip pacman (an image builder may install packages.txt itself)
-      --no-build     skip building dwl and wmenu and installing powerlevel10k
+      --no-build     skip building dwl and installing powerlevel10k
       --no-config    skip home/, system/, login shell and NetworkManager
       --no-user-tools  skip the per-user downloads (nvim plugins, parsers and
                      LSPs, jupytext, gitstatusd)
@@ -318,8 +318,7 @@ fetch() {
 	fi
 }
 
-# build_src NAME: dwl / wmenu from the pinned upstream with our patches and
-# config.h (wmenu has none: it takes its look from the command line)
+# build_src NAME: dwl from the pinned upstream with our patches and config.h
 build_src() {
 	local name=$1 src=$REPO/src/$1 dir=$CACHE/src/$1
 	local pin=$src/PIN url tag ref commit stamp stampfile patch
@@ -355,14 +354,7 @@ build_src() {
 		run make -C "$dir" --no-print-directory -s CFLAGS="-O2 -Wno-unused-function"
 		as_root make -C "$dir" --no-print-directory -s PREFIX="$PREFIX" DESTDIR="$ROOT" install
 		;;
-	wmenu)
-		# werror is upstream's default; a newer compiler's new warning
-		# shouldn't stop an install
-		run meson setup --prefix "$PREFIX" --buildtype release -Dwerror=false \
-			--wrap-mode nodownload "$dir/build" "$dir"
-		run meson compile -C "$dir/build"
-		as_root env DESTDIR="$ROOT" meson install -C "$dir/build" --no-rebuild --quiet
-		;;
+
 	*) die "build_src: don't know how to build $name" ;;
 	esac
 
@@ -583,7 +575,7 @@ main() {
 	step "Done"
 	if [[ -z $ROOT ]]; then
 		info "Log in on tty1 and dwl starts by itself."
-		info "Super+Return terminal, Super+Space wmenu, Super+Shift+Q leaves dwl."
+		info "Super+Return terminal, Super+Space rofi, Super+Shift+Q leaves dwl."
 	fi
 }
 
