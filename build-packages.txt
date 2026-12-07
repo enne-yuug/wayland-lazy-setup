@@ -1,0 +1,22 @@
+# Packages needed where dwl and wmenu are compiled. In --root mode that is
+# the build host, not the image, so the image doesn't carry a compiler just
+# for this. Arch ships headers with the libraries, so the runtime libraries
+# are here too. One per line; '#' starts a comment.
+base-devel
+git
+pkgconf
+meson               # wmenu
+ninja
+scdoc               # wmenu's man page
+wayland             # also wayland-scanner
+wayland-protocols
+wlroots0.20
+scenefx
+libinput
+libxkbcommon
+pixman
+fcft
+tllist              # fcft's headers
+libdrm
+cairo
+pango

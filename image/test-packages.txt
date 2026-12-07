@@ -1,0 +1,62 @@
+# Laptop test tools for the live ISO only (image/build.sh adds them to the
+# image; install.sh doesn't put them on everyday machines). Grouped by the
+# section of ~/Desktop/Pre-Sale Test Checklist.pdf that uses them. Some are
+# in archiso's releng profile already; they're listed anyway so the image
+# doesn't depend on releng keeping them. One per line; '#' starts a comment.
+
+# --- specs and hardware inventory (4)
+dmidecode
+inxi                # one-screen summary: inxi -Fxx
+lshw                # lshw -short: every device
+hwinfo
+pciutils            # lspci -k: cards and their drivers
+usbutils            # lsusb
+tpm2-tools          # TPM checks (Lane A)
+fwupd               # fwupdmgr get-devices: firmware versions, e.g. T480 Thunderbolt
+
+# --- memory (3)
+memtest86+          # boot-menu memory test, BIOS
+memtest86+-efi      # boot-menu memory test, UEFI
+memtester           # in-OS memory test: sudo memtester 2G 1
+
+# --- battery (5)
+upower              # upower -d: health %, cycles, time to empty
+acpi                # acpi -bi
+
+# --- screen and graphics (6)
+mesa-utils          # eglinfo -B: GPU and driver (glxinfo needs X)
+glmark2             # GPU load and rendering check: glmark2-es2-wayland
+
+# --- keyboard and pointing (7)
+wev                 # every key and button press, as dwl passes them on
+evtest              # sudo evtest: keys dwl never sees (some Fn keys)
+
+# --- audio (8)
+alsa-utils          # speaker-test
+pavucontrol         # output switching (speakers/jack/HDMI) and mic level meter
+
+# --- camera and networking (9)
+mpv                 # webcam view offline: mpv av://v4l2:/dev/video0
+v4l-utils           # v4l2-ctl --list-devices
+bluez               # Bluetooth daemon (enabled by image/build.sh)
+bluez-utils         # bluetoothctl: scan and pair
+iw                  # Wi-Fi link details
+ethtool             # Ethernet link speed
+speedtest-cli       # Wi-Fi/Ethernet throughput
+modemmanager        # mmcli: WWAN cards
+
+# --- ports (10)
+bolt                # boltctl: Thunderbolt devices
+ccid                # smart card reader driver
+pcsc-tools          # pcsc_scan (pcscd.socket enabled by image/build.sh)
+fprintd             # fingerprint reader: enrol and verify
+
+# --- storage and wiping (11, 14)
+smartmontools       # smartctl
+nvme-cli            # nvme smart-log, nvme format
+hdparm              # read speed, ATA secure erase
+
+# --- heat and fans (12)
+lm_sensors          # sensors: temperatures and fan speeds
+stress-ng           # CPU load with result checking
+s-tui               # live graph of temps, clocks and power, with a built-in stress mode

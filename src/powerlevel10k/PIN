@@ -1,0 +1,4 @@
+# Upstream source install.sh installs to /usr/local/share/zsh-theme-powerlevel10k
+# (powerlevel10k is AUR-only). KEY=value lines, read (not sourced) by install.sh.
+url=https://github.com/romkatv/powerlevel10k
+commit=50a35cc8d9f1488d18fb8aea6cddcfc31189cc9f

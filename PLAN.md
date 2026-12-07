@@ -1,0 +1,257 @@
+# wayland-lazy-setup – plan
+
+## What this repo is
+
+My "lazy" Wayland desktop as a dotfiles repo: **dwl**, a terminal and a web browser, plus one install script that sets it all up on a fresh machine.
+
+It has two uses:
+
+1. **Everyday use:** run the install script on any Linux box (e.g. the ThinkPad T14 bench PC) to get my dwl setup.
+2. **Live test image:** `image/build.sh` builds a live ISO for the Ventoy stick with archiso. The ISO boots refurb laptops (DeSH Lane A/B: ThinkPads, Latitudes, EliteBooks) into this setup so I can test each unit on day-to-day tasks under Wayland.
+
+**No separate image repo** (decided 2026-12-07 in the x11 session). The ISO build lives in this repo under `image/`. ISOs are build output: they live on the USB stick and stay out of git. `install.sh` knows nothing about ISOs; `image/build.sh` drives it in target-root mode.
+
+The sister repo `x11-lazy-setup` (`~/proj/x11-lazy-setup`, finished 2026-12-07) does the same job with dwm on X11. **Copy its structure, install.sh, image build and nvim bootstrap.** Most of this repo is that repo with dwm/st/dmenu swapped for dwl/foot/wmenu. See "Notes from the x11 session" below.
+
+## Target
+
+- **Distro:** Arch Linux, x86_64 (the x11 repo was built for this too).
+- **Hardware:** Intel/AMD graphics from Sandy Bridge (X220) onwards. dwl needs working GLES2 acceleration via wlroots. The oldest GM45 machines (X200, T400, Latitude E6400) are not a target here; they use the X11 setup.
+
+## What gets installed
+
+| Part | Choice | Notes |
+|---|---|---|
+| Compositor | dwl | Built from source with my `config.h` and patches. Pinned to **main** `6aab5b0`, not v0.9: the scenefx patch needs main |
+| Effects | scenefx 0.5 (`extra/scenefx`) | Drop-in wlr_scene with blur, rounded corners, shadows. **Required:** rounded corners, transparency and blur on the bar and the terminal |
+| wlroots | `wlroots0.20` | What both dwl main and scenefx 0.5 build against |
+| Launcher | wmenu 0.2.0 + a `-H` (line height) patch | Built from source; opens over the bar in the bar's colours |
+| Terminal | foot | Native Wayland, light. Set up like Ghostty on the Mac |
+| Browser | Firefox | Real browser for realistic day-to-day testing (native Wayland) |
+| Session start | `dwl` launched from tty1 (`~/.zprofile`) | No display manager; suits autologin in a live image |
+| Wayland tools | wlr-randr, wl-clipboard, grim, slurp, swaybg, xdg-desktop-portal-wlr | wtype dropped: nothing uses it yet |
+| XWayland | no | Decided. dwl's default build has none |
+| Basics | fonts, audio (pipewire), network (NetworkManager) | Keep minimal |
+| Shell / editor | zsh (powerlevel10k), nvim (LazyVim) | Same configs as the Mac, same as the x11 repo |
+
+## Repo layout
+
+Mirrors x11-lazy-setup:
+
+```
+wayland-lazy-setup/
+├── install.sh          # the only entry point (same interface as x11-lazy-setup)
+├── packages.txt        # pacman packages, one per line
+├── build-packages.txt  # what building dwl needs (host only in --root mode)
+├── src/
+│   ├── dwl/            # PIN (url, ref, commit) + patches/*.diff + config.h
+│   ├── wmenu/          # PIN (url, tag, commit) + patches/*.diff
+│   └── powerlevel10k/  # PIN only (AUR-only theme, installed from git)
+├── home/               # mirrors $HOME: .zprofile, .zshrc, .p10k.zsh, .config/{nvim,foot}, .local/bin
+├── scripts/            # nvim-bootstrap.lua (copy from x11-lazy-setup)
+├── image/build.sh      # live ISO: archiso releng + install.sh --root
+├── out/                # built ISOs (git-ignored)
+└── README.md
+```
+
+## install.sh requirements
+
+- **Installs packages** from `packages.txt` with pacman.
+- **Builds** dwl from source: fetch a **pinned** version (git tag or commit), check the installed wlroots version matches, apply `config.h` and patches, `make install`.
+- **Places configs** from `home/` into the user's home directory.
+- **Idempotent:** safe to re-run; skips what's already done.
+- **Non-interactive mode** (`--yes`) so it can run unattended.
+- **Target-root mode** (e.g. `--root /path/to/airootfs --user live`): install into a chroot or image root for a given user rather than the running system. `image/build.sh` depends on this.
+- **Copy vs symlink:** symlink configs on a normal machine (so edits go back to the repo), copy them in target-root mode.
+- `--dry-run` to print what it would do.
+- Fail loudly on errors (`set -euo pipefail`).
+
+Use the same interface as x11-lazy-setup:
+
+```
+./install.sh [--yes] [--dry-run] [--root DIR --user NAME] [--copy]
+             [--no-packages] [--no-build] [--no-config] [--no-user-tools]
+```
+
+## Not done yet (no home for these at the moment)
+
+- Hardware test scripts (keys, backlight, battery, suspend, disks, RAM, thermals, audio, webcam), plus a short Wayland check (e.g. `glmark2-es2-wayland` and video playback) so listings can say "tested on X11 and Wayland".
+- Legacy BIOS boot for Libreboot units (SeaBIOS/GRUB payload, not UEFI). releng's ISO already boots BIOS via syslinux.
+- Shipping test logs off the live system (e.g. scp to the bench PC, named by serial number).
+
+## Decisions (wayland session, 2026-12-07)
+
+- **Must have:** rounded corners, transparency and blur on the bar and the terminal.
+- **Bar shape:** the same as the x11 repo: a full-width strip on the top edge, not a floating pill. **Square corners** (the user asked: "dont round the bar corners"); `bar_corner_radius = 0`.
+- **Launcher:** wmenu.
+- **Windows:** all of them get rounded corners and shadows.
+- **XWayland:** no.
+- **Network:** NetworkManager (nmtui), as in the x11 repo.
+- **dwl patches:** the same set as dwm got, plus scenefx and a launcher-blur one. See "Status" at the end.
+- **Status bar:** dwl's own bar (ported `bar` patch) fed by `dwl-status` on stdin, with x11's markup (`^c#rrggbb^`, `^d^`, `^f<px>^`), so `dwm-status` ported almost unchanged.
+
+---
+
+## Notes from the x11 session (read first)
+
+The x11 session took one long conversation, mostly spent working things out. Everything below was settled or checked there; don't redo it.
+
+### Already answered by me: don't ask again
+
+- **Mod key:** Super (stands in for Cmd on the Mac). dwl's default is Alt: set `#define MODKEY WLR_MODIFIER_LOGO`.
+- **Launcher key:** Super+Space (where Spotlight is).
+- **Shell:** zsh, ported from the Mac. Use pacman packages instead of zplug, copy `~/.p10k.zsh`, and drop the Mac-only parts.
+- **nvim extras:** the Python REPL stack and pre-installed LSPs. Not the Dart/Flutter, Quarto or Swift toolchains.
+- **Programs:** foot and Firefox are the only programs. The launcher only needs to start Firefox.
+- **The config MUST match my Mac's `~/.config`.** The nvim config is the most important part.
+- **Bar look:** like sketchybar, but **no pill shapes**. I asked for the stock dwm look instead: the selected tag is a highlight rectangle the full height of the bar. Only occupied tags (plus the current one) are shown; I didn't object to that.
+- **No separate image repo**; ISOs live on the USB stick, out of git.
+
+### Mac sources and what they mean
+
+- **`~/.config/dwmac/dwmac.toml`** (dwmac 0.2.1): the keybinds. The x11 session read dwmac's source for the exact behaviour, so trust this list over the toml comments:
+  - **focus** next/prev: through the stack, **no wrap-around**.
+  - **swap** next/prev: **no wrap**, tiled windows only; focus stays on the moved window.
+  - **move-node-to-master:** does nothing when already master.
+  - **move left/right** (cmd-shift-h/l): **floating windows only**, 50px steps.
+  - **resize smart ±50** (cmd-shift-minus/equal): **floating windows only**, changes the width (minimum 10).
+  - **New windows** go to the **bottom** of the stack (attach-below). Moving to a workspace also lands at the bottom.
+  - **cmd-shift-N** moves the window to workspace N **and follows it**.
+  - **Master area:** mfact 0.70, ±0.05, clamped to 0.05–0.95. One master.
+  - **Workspaces:** 10 persistent workspaces, "1".."10".
+  - **Gaps and borders:** gaps 15 everywhere; border 5px (JankyBorders); focused border `#28C840`, others `#272822`.
+- **Keys** (Super = Cmd):
+  - From dwmac:
+    - Return: terminal; q: close window
+    - j/k: focus next/previous; h/l: mfact −/+
+    - Shift+Return: to master; Shift+j/k: swap
+    - Shift+h/l: move a floating window; Shift+minus/equal: resize a floating window
+    - 1..0: view workspace; Shift+1..0: send window there and follow
+  - Additions, all accepted:
+    - Space: launcher
+    - comma/period: focus monitor; Shift+comma/period: send window to monitor
+    - Shift+q: quit
+    - media keys: `wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+` etc., `brightnessctl -q set 5%±`
+    - Print / Shift+Print: screenshot / screenshot of a selection to `~/Pictures` (here `grim` / `grim -g "$(slurp)"`)
+  - The full annotated table is in x11-lazy-setup's `src/dwm/config.h` and `README.md`.
+- **`~/.config/sketchybar`:** the bar.
+  - Size and colour: 32px high, Monokai background `#272822`, text `#F8F8F2`, GoMono Nerd Font 10pt.
+  - Left: workspaces, selected one green `#28C840` with dark text.
+  - Right, left to right: `VOLUME: 40%`, `BATTERY: 80%`, `DATE: Monday 07 December 2026`, `TIME: 14:05`.
+  - Colours: volume red `#F92672` when muted ("VOLUME: MUTED"); battery red at ≤20%, yellow `#E6DB74` with " +" on AC; no battery item on a desktop. Each item is padded 13px a side.
+  - Updates: volume instantly; the clock on the minute.
+- **`~/.config/ghostty/config`:** the terminal. x11's `src/st/config.h` has every value with comments:
+  - GoMono Nerd Font 14px (10.5pt)
+  - padding x 20, y 10
+  - the Monokai 16-colour palette, cursor `#FD971F`
+  - scrollback
+  - Shift+Enter sends `ESC CR`
+  - truecolor
+  - background opacity and blur: st couldn't do them; dwl renders translucency, but nothing will do blur
+  - Ghostty tabs and splits are not wanted; dwl does windows.
+- **`~/.config/nvim`:** a LazyVim git repo; copy it without `.git`. The Mac copy was 5 commits ahead of its origin, so copy from the Mac directory, not GitHub. Make two Linux tweaks, both no-ops on macOS:
+  - `lua/plugins/swift.lua`: `cmd = vim.fn.has("mac") == 1 and { "xcrun", "sourcekit-lsp" } or { "sourcekit-lsp" }`
+  - `lua/plugins/flutter.lua`: `local term = vim.fn.has("mac") == 1 and "ghostty" or "st"`. **Use `"foot"` here.**
+- **`~/.zshrc` + `~/.p10k.zsh`:** take x11's `home/.zshrc` and `home/.p10k.zsh` as they are.
+- **Keyboard:** the Mac has "Polish Pro" + "U.S.". On Linux that's `pl` (US layout, Polish letters on AltGr): `xkb_rules = { .layout = "pl" }` in dwl's config.h.
+- **Mouse and touchpad:** natural scrolling on touchpads only, flat acceleration for mice, adaptive for TrackPoints.
+- **Desktop background:** `#1f201b` behind the gaps (nvim's panel colour); dwl's `rootcolor`.
+
+### Copy from x11-lazy-setup
+
+| x11 file | Here |
+|---|---|
+| `install.sh` | Same flags, user and privilege handling, `--root` mode (pacstrap / DESTDIR / arch-chroot + runuser / copies chowned via the root's passwd), build stamps, dotfile placement with `.bak-<date>` backups, NetworkManager only if nothing else manages the network, user tools. Swap `SUCKLESS="dwm dmenu st"` for dwl; drop st's terminfo bit. foot's terminfo comes from the `foot-terminfo` package. |
+| `scripts/nvim-bootstrap.lua` | As is. Must run with `--cmd`, not `-c` (see gotchas). |
+| `image/build.sh` | Change the names (`iso_name`, the `X11LAZY_` label, the hostname); the rest applies as is. |
+| `home/.zshrc`, `home/.p10k.zsh`, `src/powerlevel10k/PIN` | As is |
+| `home/.zprofile` | Swap `startx` for dwl started with the status script on stdin, e.g. `dwl-status \| dwl`. Keep "no exec", so a failed start leaves a shell on tty1. |
+| `home/.local/bin/dwm-status` | Keep the battery logic (sums BAT0+BAT1, skips device batteries, AC detection) and the volume logic (wpctl, `pactl subscribe` → instant redraw). Instead of `xsetroot -name`, print one line to stdout per change. Use barcolors markup `^fg(F92672)…^fg()` in place of `^c#…^`/`^d^`; there is no `^f` spacing, so pad with spaces or port `^f`. |
+| `packages.txt` | Copy the fonts, audio, network, shell, nvim, Mason and Python REPL sections (all names verified). Replace the X section with the Wayland list below. |
+| `.gitignore` | As is (`/out/`, `*.iso`) |
+| `README.md` | Same structure: Install, Live ISO, Mac mapping table, Keys, Not carried over, Keeping it in sync, Layout |
+
+### dwl: checked on 2026-12-07
+
+- **Releases:** latest is **v0.9**, commit `98bea2c27f99c549023fb394bfd983a439d8ccb9`; the tag object is `e2e518b`, so pin the peeled commit. It builds against **wlroots 0.20** (`config.mk`: `wlroots-0.20`); Arch has `extra/wlroots0.20` 0.20.2. main is 85 commits ahead of v0.9 and still on wlroots 0.20.
+- **Packages in Arch extra:** `wlroots0.20 wmenu foot fcft tllist pixman grim slurp wl-clipboard wlr-randr wtype xdg-desktop-portal-wlr xorg-xwayland libinput wayland-protocols`. `dwl` itself is not packaged (we build it anyway). The bar patch needs `fcft`, `pixman` and `tllist` (build only).
+- **dwl-patches** (`https://codeberg.org/dwl/dwl-patches`) are kept against assorted commits on main, not releases. Against v0.9:
+  - Apply cleanly: `naturalscrolltrackpad`, `movestack-0.8`, `focusdir-0.9`, `swapandfocusdir`.
+  - Don't apply: `attachbottom`, `bar`, `barcolors`, `barpadding`, `hide_vacant_tags`, `gaps`, `warpcursor`, `moveresizekb`.
+  - Against main, most of those would need 3-way merges, and `hide_vacant_tags`/`barpadding`/`barcolors` don't apply at all.
+  - **Expect to port them by hand.** Do it the way the x11 session did (see the workflow below), using dwl-patches as starting points.
+- **Not dwmac behaviour:** dwl-patches' `focusdir`/`swapandfocusdir` move by direction on screen (left/right/up/down). dwmac goes through the stack without wrapping. Port x11's `src/dwm/patches/05-dwmac.diff` (focusdir, swapstack, movefloat, resizefloat, tagview, tomaster) instead.
+- **Useful patches:**
+  - `hide_vacant_tags`: the "occupied tags only" behaviour.
+  - `barcolors`: coloured status text, `^fg(rrggbb)text^fg()` and `^bg(...)`.
+  - `bar-notitle`: no window title.
+  - `warpcursor`: same as dwm's warp, which only moves the pointer if it isn't already on the window.
+  - `naturalscrolltrackpad`: stock `natural_scrolling` also flips mouse wheels.
+- **Global input settings:** `accel_profile` applies to every pointer, so flat for mice and adaptive for TrackPoints needs `perinputconfig` (not tested on v0.9) or a small edit in `createpointer()`.
+- **Shifted keys:** ~~a shifted binding needs the shifted keysym~~. Obsolete: dwl main matches the unshifted (level 1) keysym too, so Super+Shift+1 is `XKB_KEY_1` and Super+Shift+minus is `XKB_KEY_minus`. Keep dwl's Ctrl+Alt+F1..F12 VT switching.
+- **Bar fonts:** the bar uses fcft font strings like `"GoMono Nerd Font:size=10"`.
+- **Checked in the wayland session:**
+  - wmenu has no height option (always font height + 2), so `src/wmenu/patches/01-lineheight.diff` adds `-H`. Colours are `-N/-n/-M/-m/-S/-s` with `RRGGBB[AA]`.
+  - foot sets `COLORTERM=truecolor` itself.
+  - Portals: `dwl-startup` runs `dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP`, and `XDG_CURRENT_DESKTOP=wlr` selects the `wlr-portals.conf` that xdg-desktop-portal-wlr ships.
+  - QEMU: scenefx is GLES only (no pixman renderer). With no render node, `~/.zprofile` sets `WLR_RENDERER_ALLOW_SOFTWARE=1` (llvmpipe); scenefx's own EGL code honours it. Not tried in a VM yet.
+
+### Gotchas already solved in x11 (reuse the fixes)
+
+1. **lazy.nvim pins on a fresh install.** lazy.nvim installs in rounds and rewrites `lazy-lock.json` after the first one. Later plugins then come down at upstream HEAD, and in symlink mode that rewrite lands in the repo's lockfile. `scripts/nvim-bootstrap.lua` fixes it:
+   - It runs before init.lua (`nvim --headless --cmd 'luafile …'`).
+   - It pre-clones lazy.nvim + LazyVim at their pinned commits.
+   - It restores to the lockfile and checks every commit.
+   - It re-execs a fresh nvim if anything had to move.
+   - It also downloads blink.cmp's matcher, the parsers (`TS.install` + `TS.update`) and Mason packages. Tested: all 46 plugins at their pins, lockfile byte-identical.
+2. **AUR-only bits:**
+   - `zsh-theme-powerlevel10k` → pinned git checkout to `/usr/local/share/zsh-theme-powerlevel10k`, via `git archive`.
+   - `jupytext` isn't in the repos → `uv tool install jupytext`.
+   - gitstatusd → `$P10K/gitstatus/install` as the user.
+3. **archiso:**
+   - The profile overlay is copied with `--no-preserve=mode`, so executables lose +x. Pre-fill `work/x86_64/airootfs` with `install.sh --root` instead; mkarchiso builds into an existing work dir as it finds it.
+   - Delete releng's overlay `etc/passwd`/`etc/shadow`, or they wipe the root's system users.
+   - Remove releng's networkd/resolved/iwd units and `etc/resolv.conf` (NetworkManager owns the network).
+   - Drop `grml-zsh-config`; autologin `live`; passwordless sudo.
+   - All in x11's `image/build.sh`, and its profile edits were tested against the real releng profile.
+4. **Arch package API** (`archlinux.org/packages/search/json/?name=…`) rate-limits: sleep 1.5–2s between lookups.
+5. **shellcheck** isn't installed on the Mac. `uvx --from shellcheck-py shellcheck …` works when I ask for it; it gets blocked if run unprompted. Otherwise use `bash -n`.
+6. **Testing on the Mac:**
+   - install.sh was kept bash-3.2 compatible, so `--dry-run` (both modes) and the real dotfile placement could run against a fake `HOME` and a fake root with a `live` passwd.
+   - The C code got a header-only compile check against Arch package headers, extracted with Python 3.14's `compression.zstd`. dwl will be harder: it needs wlroots/wayland headers plus protocol headers generated by `wayland-scanner`. Consider asking for an Arch VM or the bench PC for a real build.
+7. **Patch workflow:**
+   - Clone upstream into the scratchpad and make a `lazy` branch with one commit per patch.
+   - Export with `git format-patch --zero-commit` → `src/dwl/patches/NN-name.diff`.
+   - `install.sh` applies them in order with `git apply` and refuses to build if the tag no longer points at the pinned commit.
+   - To change an earlier patch: amend that commit, cherry-pick the later ones, and re-export.
+   - In zsh, don't put a git command in a variable (`$C=…`); it won't word-split. Use a function.
+
+## Status (end of the wayland session, 2026-12-07)
+
+Everything in the layout above is written. dwl patches (on main `6aab5b0`), one commit each in the scratch clone's `lazy` branch:
+
+| # | Patch | What |
+|---|---|---|
+| 01 | scenefx | dwl-patches' `scenefx` (Guido Cella), as is: blur, rounded corners, shadows; tiled windows reuse a cached blur of the wallpaper |
+| 02 | attachbottom | new windows at the bottom of the stack |
+| 03 | gaps | `gappx` between windows and to the screen edges |
+| 04 | bar | dwl-patches' `bar` (drwl.h unchanged) ported by hand: occupied tags only, no title/layout, x11's status markup, translucent over the cached blur, optional rounded corners (`bar_corner_radius`, set to 0), status from stdin (last complete line wins) |
+| 05 | warp | the pointer follows keyboard focus (not while on the bar) |
+| 06 | dwmac | focusdir, swapstack, tomaster, movefloat, resizefloat, tagview; mfact clamped to 5–95% |
+| 07 | input | natural scrolling on touchpads only; `accel_profile` for mice, `accel_profile_builtin` for touchpads and TrackPoints (udev `ID_INPUT_POINTINGSTICK`) |
+| 08 | layerfx | layer surfaces above windows (wmenu) get the bar's blur, and its corners if they lie along the bar's edge |
+
+Verified on the Mac:
+- dwl.c with `src/dwl/config.h` passes a syntax-and-types compile (clang, x86_64 Linux target, Arch's headers, protocol headers from a locally built `wayland-scanner`, dwl's own warning flags, gnu17 and gnu23). The only warnings are unused stock commands; install.sh builds with `-Wno-unused-function`.
+- Every scene/scenefx function dwl calls is exported by Arch's `libscenefx-0.5.so` or `libwlroots-0.20.so`, or is a header inline.
+- wmenu with its patch compiles clean with its own flags (c11, `-Werror`).
+- The exported `.diff`s, applied with `git apply` to fresh checkouts of the pins, reproduce the `lazy` branches exactly.
+- `install.sh --dry-run` in both modes; `bash -n` on every script.
+
+Not verified yet (needs Arch):
+- The real build and link, and running it: on the X1 ("ricetop") or the bench PC.
+- How it looks: blur strength (`blur_data`: 2 passes, radius 5), shadow (`shadow_sigma` 15), the bar and wmenu lining up, and performance on Sandy Bridge.
+- dwl-status's exit when dwl quits (the Mac's bash 3.2 can't run it; the broken-pipe path was tested on its own).
+- `image/build.sh` and the ISO in QEMU with software rendering.
+
+Next: a real build on Arch hardware; then tune the looks against the Mac side by side.

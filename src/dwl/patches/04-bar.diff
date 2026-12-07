@@ -1,0 +1,1110 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Mon, 7 Dec 2026 18:42:41 +0000
+Subject: [PATCH 4/8] bar: sketchybar-style bar, translucent with blur
+
+A dwm-like bar drawn by dwl itself, ported from dwl-patches' bar (drwl.h
+is unchanged from it) and set up like the x11 setup's dwm bar, which
+mirrors ~/.config/sketchybar on the Mac:
+- configurable height (barheight) and status-side padding (barpadding)
+- only occupied or selected tags are drawn; otherwise like stock dwm:
+  the selected tag highlighted the full bar height, urgent ones inverted
+- no layout symbol or window title
+- the status text is read from stdin, one line per update (the last
+  complete line wins), and understands the x11 bar's markup:
+  ^c#rrggbb^ (colour), ^d^ (default colour), ^f<px>^ (move right)
+- tag clicks use the same geometry as drawing; buttons have a click
+  location (ClkTagBar, ClkStatus, ClkClient)
+- programs started by spawn() get /dev/null as stdin, not the status pipe
+- printstatus() now redraws the bars instead of printing the state
+
+With scenefx the bar is translucent if its background colour is: the
+cached blur of the background layer is drawn behind it (it sits below
+every window, so that's all that can be behind it), and the corners away
+from the screen edge are rounded by bar_corner_radius.
+---
+ Makefile     |   2 +-
+ config.def.h |  24 ++-
+ drwl.h       | 310 ++++++++++++++++++++++++++++++++++
+ dwl.c        | 459 ++++++++++++++++++++++++++++++++++++++++++++++-----
+ 4 files changed, 745 insertions(+), 50 deletions(-)
+ create mode 100644 drwl.h
+
+diff --git a/Makefile b/Makefile
+index aad87ba..f14d715 100644
+--- a/Makefile
++++ b/Makefile
+@@ -12,7 +12,7 @@ DWLDEVCFLAGS = -g -Wpedantic -Wall -Wextra -Wdeclaration-after-statement \
+ 	-Wfloat-conversion
+ 
+ # CFLAGS / LDFLAGS
+-PKGS      = wayland-server xkbcommon libinput $(XLIBS)
++PKGS      = wayland-server xkbcommon libinput pixman-1 fcft $(XLIBS)
+ DWLCFLAGS = `$(PKG_CONFIG) --cflags $(PKGS)` $(WLR_INCS) $(FX_INCS) $(DWLCPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS)
+ LDLIBS    = `$(PKG_CONFIG) --libs $(PKGS)` $(FX_LIBS) $(WLR_LIBS) -lm $(LIBS)
+ 
+diff --git a/config.def.h b/config.def.h
+index c5a0dab..ddf4e2f 100644
+--- a/config.def.h
++++ b/config.def.h
+@@ -14,6 +14,18 @@ static const float bordercolor[]           = COLOR(0x444444ff);
+ static const float focuscolor[]            = COLOR(0x005577ff);
+ static const float urgentcolor[]           = COLOR(0xff0000ff);
+ static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You can also use glsl colors */
++/* bar */
++static const int showbar                   = 1;  /* 0 means no bar */
++static const int topbar                    = 1;  /* 0 means bottom bar */
++static const int barheight                 = 0;  /* at least the font height + 2 */
++static const int barpadding                = 2;  /* right of the status text */
++static const int bar_corner_radius         = 0;  /* corners away from the screen edge */
++static const char *fonts[]                 = { "monospace:size=10" };
++static uint32_t colors[][3]                = {
++	/*               fg          bg          border (unused) */
++	[SchemeNorm] = { 0xbbbbbbff, 0x222222ff, 0 },
++	[SchemeSel]  = { 0xeeeeeeff, 0x005577ff, 0 },
++};
+ /* rounded corners, shadows and blur, see scenefx */
+ static const int corner_radius             = 8;  /* radius of the corners of window contents, 0 disables them */
+ static const int corner_radius_only_floating = 0; /* 1 means only floating windows have rounded corners */
+@@ -23,8 +35,8 @@ static const float shadow_color[]          = COLOR(0x00000080);
+ static const struct blur_data blur_data    = { .num_passes = 3, .radius = 5, .noise = 0.02f,
+                                                .brightness = 0.9f, .contrast = 0.9f, .saturation = 1.1f };
+ 
+-/* tagging - TAGCOUNT must be no greater than 31 */
+-#define TAGCOUNT (9)
++/* tagging - no more than 31 */
++static const char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9" };
+ 
+ /* logging */
+ static int log_level = WLR_ERROR;
+@@ -174,9 +186,11 @@ static const Key keys[] = {
+ };
+ 
+ static const Button buttons[] = {
+-	{ MODKEY, BTN_LEFT,   moveresize,     {.ui = CurMove} },
+-	{ MODKEY, BTN_MIDDLE, togglefloating, {0} },
+-	{ MODKEY, BTN_RIGHT,  moveresize,     {.ui = CurResize} },
++	/* click       modifier  button      function        argument */
++	{ ClkTagBar,   0,        BTN_LEFT,   view,           {0} }, /* {0}: the tag clicked */
++	{ ClkClient,   MODKEY,   BTN_LEFT,   moveresize,     {.ui = CurMove} },
++	{ ClkClient,   MODKEY,   BTN_MIDDLE, togglefloating, {0} },
++	{ ClkClient,   MODKEY,   BTN_RIGHT,  moveresize,     {.ui = CurResize} },
+ };
+ 
+ static const Axis axes[] = {
+diff --git a/drwl.h b/drwl.h
+new file mode 100644
+index 0000000..21afd21
+--- /dev/null
++++ b/drwl.h
+@@ -0,0 +1,310 @@
++/*
++ * drwl - https://codeberg.org/sewn/drwl
++ *
++ * Copyright (c) 2023-2025 sewn <sewn@disroot.org>
++ * Copyright (c) 2024 notchoc <notchoc@disroot.org>
++ * 
++ * Permission is hereby granted, free of charge, to any person obtaining
++ * a copy of this software and associated documentation files (the
++ * "Software"), to deal in the Software without restriction, including
++ * without limitation the rights to use, copy, modify, merge, publish,
++ * distribute, sublicense, and/or sell copies of the Software, and to
++ * permit persons to whom the Software is furnished to do so, subject to
++ * the following conditions:
++ * 
++ * The above copyright notice and this permission notice shall be
++ * included in all copies or substantial portions of the Software.
++ * 
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
++ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
++ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
++ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
++ * LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
++ * OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
++ * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
++ *
++ * The UTF-8 Decoder included is from Bjoern Hoehrmann:
++ * Copyright (c) 2008-2010 Bjoern Hoehrmann <bjoern@hoehrmann.de>
++ * See http://bjoern.hoehrmann.de/utf-8/decoder/dfa/ for details.
++ */
++#pragma once
++
++#include <stdlib.h>
++#include <fcft/fcft.h>
++#include <pixman-1/pixman.h>
++
++enum { ColFg, ColBg, ColBorder }; /* colorscheme index */
++
++typedef struct fcft_font Fnt;
++typedef pixman_image_t Img;
++
++typedef struct {
++	Img *image;
++	Fnt *font;
++	uint32_t *scheme;
++} Drwl;
++
++#define UTF8_ACCEPT 0
++#define UTF8_REJECT 12
++#define UTF8_INVALID 0xFFFD
++
++static const uint8_t utf8d[] = {
++	 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
++	 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
++	 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
++	 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,  0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
++	 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,  9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,9,
++	 7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,  7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,
++	 8,8,2,2,2,2,2,2,2,2,2,2,2,2,2,2,  2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,
++	10,3,3,3,3,3,3,3,3,3,3,3,3,4,3,3, 11,6,6,6,5,8,8,8,8,8,8,8,8,8,8,8,
++
++	 0,12,24,36,60,96,84,12,12,12,48,72, 12,12,12,12,12,12,12,12,12,12,12,12,
++	12, 0,12,12,12,12,12, 0,12, 0,12,12, 12,24,12,12,12,12,12,24,12,24,12,12,
++	12,12,12,12,12,12,12,24,12,12,12,12, 12,24,12,12,12,12,12,12,12,24,12,12,
++	12,12,12,12,12,12,12,36,12,36,12,12, 12,36,12,12,12,12,12,36,12,36,12,12,
++	12,36,12,12,12,12,12,12,12,12,12,12,
++};
++
++static inline uint32_t
++utf8decode(uint32_t *state, uint32_t *codep, uint8_t byte)
++{
++	uint32_t type = utf8d[byte];
++
++	*codep = (*state != UTF8_ACCEPT) ?
++		(byte & 0x3fu) | (*codep << 6) :
++		(0xff >> type) & (byte);
++
++	*state = utf8d[256 + *state + type];
++	return *state;
++}
++
++static int
++drwl_init(void)
++{
++	return fcft_init(FCFT_LOG_COLORIZE_AUTO, 0, FCFT_LOG_CLASS_ERROR);
++}
++
++static Drwl *
++drwl_create(void)
++{
++	Drwl *drwl;
++	
++	if (!(drwl = calloc(1, sizeof(Drwl))))
++		return NULL;
++
++	return drwl;
++}
++
++static void
++drwl_setfont(Drwl *drwl, Fnt *font)
++{
++	if (drwl)
++		drwl->font = font;
++}
++
++static void
++drwl_setimage(Drwl *drwl, Img *image)
++{
++	if (drwl)
++		drwl->image = image;
++}
++
++static Fnt *
++drwl_font_create(Drwl *drwl, size_t count,
++		const char *names[static count], const char *attributes)
++{
++	Fnt *font = fcft_from_name(count, names, attributes);
++	if (drwl)
++		drwl_setfont(drwl, font);
++	return font;
++}
++
++static void
++drwl_font_destroy(Fnt *font)
++{
++	fcft_destroy(font);
++}
++
++static inline pixman_color_t
++convert_color(uint32_t clr)
++{
++	return (pixman_color_t){
++		((clr >> 24) & 0xFF) * 0x101 * (clr & 0xFF) / 0xFF,
++		((clr >> 16) & 0xFF) * 0x101 * (clr & 0xFF) / 0xFF,
++		((clr >> 8) & 0xFF) * 0x101 * (clr & 0xFF) / 0xFF,
++		(clr & 0xFF) * 0x101
++	};
++}
++
++static void
++drwl_setscheme(Drwl *drwl, uint32_t *scm)
++{
++	if (drwl)
++		drwl->scheme = scm;
++}
++
++static Img *
++drwl_image_create(Drwl *drwl, unsigned int w, unsigned int h, uint32_t *bits)
++{
++	Img *image;
++	pixman_region32_t clip;
++
++	image = pixman_image_create_bits_no_clear(
++		PIXMAN_a8r8g8b8, w, h, bits, w * 4);
++	if (!image)
++		return NULL;
++	pixman_region32_init_rect(&clip, 0, 0, w, h);
++	pixman_image_set_clip_region32(image, &clip);
++	pixman_region32_fini(&clip);
++
++	if (drwl)
++		drwl_setimage(drwl, image);
++	return image;
++}
++
++static void
++drwl_rect(Drwl *drwl,
++		int x, int y, unsigned int w, unsigned int h,
++		int filled, int invert)
++{
++	pixman_color_t clr;
++	if (!drwl || !drwl->scheme || !drwl->image)
++		return;
++
++	clr = convert_color(drwl->scheme[invert ? ColBg : ColFg]);
++	if (filled)
++		pixman_image_fill_rectangles(PIXMAN_OP_SRC, drwl->image, &clr, 1,
++			&(pixman_rectangle16_t){x, y, w, h});
++	else
++		pixman_image_fill_rectangles(PIXMAN_OP_SRC, drwl->image, &clr, 4,
++			(pixman_rectangle16_t[4]){
++				{ x,         y,         w, 1 },
++				{ x,         y + h - 1, w, 1 },
++				{ x,         y,         1, h },
++				{ x + w - 1, y,         1, h }});
++}
++
++static int
++drwl_text(Drwl *drwl,
++		int x, int y, unsigned int w, unsigned int h,
++		unsigned int lpad, const char *text, int invert)
++{
++	int ty;
++	int render = x || y || w || h;
++	long x_kern;
++	uint32_t cp = 0, last_cp = 0, state;
++	pixman_color_t clr;
++	pixman_image_t *fg_pix = NULL;
++	int noellipsis = 0;
++	const struct fcft_glyph *glyph, *eg = NULL;
++	int fcft_subpixel_mode = FCFT_SUBPIXEL_DEFAULT;
++
++	if (!drwl || (render && (!drwl->scheme || !w || !drwl->image)) || !text || !drwl->font)
++		return 0;
++
++	if (!render) {
++		w = invert ? invert : ~invert;
++	} else {
++		clr = convert_color(drwl->scheme[invert ? ColBg : ColFg]);
++		fg_pix = pixman_image_create_solid_fill(&clr);
++
++		drwl_rect(drwl, x, y, w, h, 1, !invert);
++
++		x += lpad;
++		w -= lpad;
++	}
++
++	if (render && (drwl->scheme[ColBg] & 0xFF) != 0xFF)
++		fcft_subpixel_mode = FCFT_SUBPIXEL_NONE;
++
++	if (render)
++		eg = fcft_rasterize_char_utf32(drwl->font, 0x2026 /* … */, fcft_subpixel_mode);
++
++	for (const char *p = text, *pp; pp = p, *p; p++) {
++		for (state = UTF8_ACCEPT; *p &&
++		     utf8decode(&state, &cp, *p) > UTF8_REJECT; p++)
++			;
++		if (!*p || state == UTF8_REJECT) {
++			cp = UTF8_INVALID;
++			if (p > pp)
++				p--;
++		}
++
++		glyph = fcft_rasterize_char_utf32(drwl->font, cp, fcft_subpixel_mode);
++		if (!glyph)
++			continue;
++
++		x_kern = 0;
++		if (last_cp)
++			fcft_kerning(drwl->font, last_cp, cp, &x_kern, NULL);
++		last_cp = cp;
++
++		ty = y + (h - drwl->font->height) / 2 + drwl->font->ascent;
++
++		if (render && !noellipsis && x_kern + glyph->advance.x + eg->advance.x > w &&
++		    *(p + 1) != '\0') {
++			/* cannot fit ellipsis after current codepoint */
++			if (drwl_text(drwl, 0, 0, 0, 0, 0, pp, 0) + x_kern <= w) {
++				noellipsis = 1;
++			} else {
++				w -= eg->advance.x;
++				pixman_image_composite32(
++					PIXMAN_OP_OVER, fg_pix, eg->pix, drwl->image, 0, 0, 0, 0,
++					x + eg->x, ty - eg->y, eg->width, eg->height);
++			}
++		}
++
++		if ((x_kern + glyph->advance.x) > w)
++			break;
++
++		x += x_kern;
++
++		if (render && pixman_image_get_format(glyph->pix) == PIXMAN_a8r8g8b8)
++			/* pre-rendered glyphs (eg. emoji) */
++			pixman_image_composite32(
++				PIXMAN_OP_OVER, glyph->pix, NULL, drwl->image, 0, 0, 0, 0,
++				x + glyph->x, ty - glyph->y, glyph->width, glyph->height);
++		else if (render)
++			pixman_image_composite32(
++				PIXMAN_OP_OVER, fg_pix, glyph->pix, drwl->image, 0, 0, 0, 0,
++				x + glyph->x, ty - glyph->y, glyph->width, glyph->height);
++
++		x += glyph->advance.x;
++		w -= glyph->advance.x;
++	}
++
++	if (render)
++		pixman_image_unref(fg_pix);
++
++	return x + (render ? w : 0);
++}
++
++static unsigned int
++drwl_font_getwidth(Drwl *drwl, const char *text)
++{
++	if (!drwl || !drwl->font || !text)
++		return 0;
++	return drwl_text(drwl, 0, 0, 0, 0, 0, text, 0);
++}
++
++static void
++drwl_image_destroy(Img *image)
++{
++	pixman_image_unref(image);
++}
++
++static void
++drwl_destroy(Drwl *drwl)
++{
++	if (drwl->font)
++		drwl_font_destroy(drwl->font);
++	if (drwl->image)
++		drwl_image_destroy(drwl->image);
++	free(drwl);
++}
++
++static void
++drwl_fini(void)
++{
++	fcft_fini();
++}
+diff --git a/dwl.c b/dwl.c
+index 85cc62c..8e66662 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -1,7 +1,10 @@
+ /*
+  * See LICENSE file for copyright and license details.
+  */
++#include <ctype.h>
++#include <errno.h>
+ #include <getopt.h>
++#include <libdrm/drm_fourcc.h>
+ #include <libinput.h>
+ #include <limits.h>
+ #include <linux/input-event-codes.h>
+@@ -18,6 +21,7 @@
+ #include <wayland-server-core.h>
+ #include <wlr/backend.h>
+ #include <wlr/backend/libinput.h>
++#include <wlr/interfaces/wlr_buffer.h>
+ #include <wlr/render/allocator.h>
+ #include <wlr/render/wlr_renderer.h>
+ #include <wlr/types/wlr_alpha_modifier_v1.h>
+@@ -78,14 +82,19 @@
+ 
+ #include "xdg-shell-protocol.h"
+ #include "util.h"
++#include "drwl.h"
+ 
+ /* macros */
+ #define CLEANMASK(mask)         (mask & ~WLR_MODIFIER_CAPS)
+ #define VISIBLEON(C, M)         ((M) && (C)->mon == (M) && ((C)->tags & (M)->tagset[(M)->seltags]))
+-#define TAGMASK                 ((1u << TAGCOUNT) - 1)
++#define TAGMASK                 ((1u << LENGTH(tags)) - 1)
+ #define LISTEN(E, L, H)         wl_signal_add((E), ((L)->notify = (H), (L)))
++#define TEXTW(M, X)             ((int)drwl_font_getwidth((M)->drw, (X)) + (M)->lrpad)
++#define TAGSHOWN(M, OCC, I)     ((((OCC) | (M)->tagset[(M)->seltags]) >> (I)) & 1)
+ 
+ /* enums */
++enum { SchemeNorm, SchemeSel }; /* bar color schemes */
++enum { ClkTagBar, ClkStatus, ClkClient }; /* where a button was pressed */
+ enum { CurNormal, CurPressed, CurMove, CurResize }; /* cursor */
+ enum { XDGShell, LayerShell, X11 }; /* client types */
+ enum { LyrBg, LyrBottom, LyrTile, LyrFloat, LyrTop, LyrFS, LyrUnmanaged, LyrOverlay,
+@@ -107,12 +116,21 @@ typedef struct {
+ } Axis;
+ 
+ typedef struct {
++	unsigned int click;
+ 	unsigned int mod;
+ 	unsigned int button;
+ 	void (*func)(const Arg *);
+ 	const Arg arg;
+ } Button;
+ 
++typedef struct { /* the bar's pixels, drawn with drwl */
++	struct wlr_buffer base;
++	struct wl_listener release;
++	bool busy;
++	Img *image;
++	uint32_t data[];
++} Buffer;
++
+ typedef struct Monitor Monitor;
+ typedef struct {
+ 	/* Must keep this field first */
+@@ -213,6 +231,8 @@ struct Monitor {
+ 	struct wlr_scene_output *scene_output;
+ 	struct wlr_scene_rect *fullscreen_bg; /* See createmon() for info */
+ 	struct wlr_scene_optimized_blur *blur;
++	struct wlr_scene_buffer *scene_buffer; /* bar */
++	struct wlr_scene_blur *barblur; /* behind the translucent bar */
+ 	struct wl_listener frame;
+ 	struct wl_listener destroy;
+ 	struct wl_listener request_state;
+@@ -231,6 +251,14 @@ struct Monitor {
+ 	int nmaster;
+ 	char ltsymbol[16];
+ 	int asleep;
++	struct {
++		int width, height; /* buffer pixels */
++		int real_width, real_height; /* layout pixels */
++		float scale;
++	} b; /* bar area */
++	Drwl *drw;
++	Buffer *pool[2];
++	int lrpad;
+ };
+ 
+ typedef struct {
+@@ -279,7 +307,14 @@ static void arrangelayer(Monitor *m, struct wl_list *list,
+ 		struct wlr_box *usable_area, int exclusive);
+ static void arrangelayers(Monitor *m);
+ static void axisnotify(struct wl_listener *listener, void *data);
++static Monitor *barat(double x, double y);
+ static void beginmove(Client *c);
++static void bufdestroy(struct wlr_buffer *buffer);
++static bool bufdatabegin(struct wlr_buffer *buffer, uint32_t flags,
++		void **data, uint32_t *format, size_t *stride);
++static void bufdataend(struct wlr_buffer *buffer);
++static Buffer *bufmon(Monitor *m);
++static void bufrelease(struct wl_listener *listener, void *data);
+ static void buttonpress(struct wl_listener *listener, void *data);
+ static void capturerequest(struct wl_listener *listener, void *data);
+ static void chvt(const Arg *arg);
+@@ -320,6 +355,9 @@ static void destroypopup(struct wl_listener *listener, void *data);
+ static void destroysessionlock(struct wl_listener *listener, void *data);
+ static void destroykeyboardgroup(struct wl_listener *listener, void *data);
+ static Monitor *dirtomon(enum wlr_direction dir);
++static void drawbar(Monitor *m);
++static void drawbars(void);
++static int drawstatus(Monitor *m, int x, int render);
+ static void focusclient(Client *c, LayerSurface *l, int lift);
+ static void focusmon(const Arg *arg);
+ static void focusstack(const Arg *arg);
+@@ -345,6 +383,7 @@ static void motionnotify(uint32_t time, struct wlr_input_device *device, double
+ 		double sy, double sx_unaccel, double sy_unaccel);
+ static void motionrelative(struct wl_listener *listener, void *data);
+ static void moveresize(const Arg *arg);
++static uint32_t occupiedtags(Monitor *m, uint32_t *urg);
+ static void outputmgrapply(struct wl_listener *listener, void *data);
+ static void outputmgrapplyortest(struct wlr_output_configuration_v1 *config, int test);
+ static void outputmgrtest(struct wl_listener *listener, void *data);
+@@ -377,6 +416,7 @@ static struct wlr_scene_node *snapshot(struct wlr_scene_node *node,
+ 		struct wlr_scene_tree *parent, void *data);
+ static void spawn(const Arg *arg);
+ static void startdrag(struct wl_listener *listener, void *data);
++static int statusin(int fd, uint32_t mask, void *data);
+ static void tag(const Arg *arg);
+ static void tagmon(const Arg *arg);
+ static void tile(Monitor *m);
+@@ -392,6 +432,7 @@ static int transactiontimeout(void *data);
+ static void unlocksession(struct wl_listener *listener, void *data);
+ static void unmaplayersurfacenotify(struct wl_listener *listener, void *data);
+ static void unmapnotify(struct wl_listener *listener, void *data);
++static void updatebar(Monitor *m);
+ static void updatemons(struct wl_listener *listener, void *data);
+ static void updatetitle(struct wl_listener *listener, void *data);
+ static void urgent(struct wl_listener *listener, void *data);
+@@ -469,6 +510,15 @@ static int transaction_waiting;
+ static struct wl_array ghosts; /* struct wlr_scene_node *, unmapped clients */
+ static struct wl_array offmons; /* char *, names of outputs turned off by clients */
+ 
++/* bar: status text, read line by line from stdin (e.g. `dwl-status | dwl`) */
++static char stext[1024];
++static struct wl_event_source *status_event_source;
++static const struct wlr_buffer_impl buffer_impl = {
++	.destroy = bufdestroy,
++	.begin_data_ptr_access = bufdatabegin,
++	.end_data_ptr_access = bufdataend,
++};
++
+ /* global event handlers */
+ static struct wl_listener backend_destroy = {.notify = destroybackend};
+ static struct wl_listener cursor_axis = {.notify = axisnotify};
+@@ -699,6 +749,12 @@ arrangelayers(Monitor *m)
+ 	if (!m->wlr_output->enabled)
+ 		return;
+ 
++	/* The bar takes its height off the window area */
++	if (m->scene_buffer->node.enabled) {
++		usable_area.height -= m->b.real_height;
++		usable_area.y += topbar ? m->b.real_height : 0;
++	}
++
+ 	/* Arrange exclusive surfaces from top->bottom */
+ 	for (i = 3; i >= 0; i--)
+ 		arrangelayer(m, &m->layers[i], &usable_area, 1);
+@@ -760,6 +816,20 @@ axisnotify(struct wl_listener *listener, void *data)
+ 			event->delta_discrete, event->source, event->relative_direction);
+ }
+ 
++Monitor *
++barat(double x, double y)
++{
++	/* The monitor whose bar is the topmost thing at x, y, if any */
++	struct wlr_scene_node *node = wlr_scene_node_at(&scene->tree.node, x, y, NULL, NULL);
++	Monitor *m;
++
++	wl_list_for_each(m, &mons, link) {
++		if (node && node == &m->scene_buffer->node)
++			return m;
++	}
++	return NULL;
++}
++
+ void
+ beginmove(Client *c)
+ {
+@@ -770,15 +840,88 @@ beginmove(Client *c)
+ 	wlr_cursor_set_xcursor(cursor, cursor_mgr, "all-scroll");
+ }
+ 
++void
++bufdestroy(struct wlr_buffer *wlr_buffer)
++{
++	Buffer *buf = wl_container_of(wlr_buffer, buf, base);
++	if (buf->busy)
++		wl_list_remove(&buf->release.link);
++	drwl_image_destroy(buf->image);
++	free(buf);
++}
++
++bool
++bufdatabegin(struct wlr_buffer *wlr_buffer, uint32_t flags,
++		void **data, uint32_t *format, size_t *stride)
++{
++	Buffer *buf = wl_container_of(wlr_buffer, buf, base);
++
++	if (flags & WLR_BUFFER_DATA_PTR_ACCESS_WRITE)
++		return false;
++
++	*data   = buf->data;
++	*stride = wlr_buffer->width * 4;
++	*format = DRM_FORMAT_ARGB8888;
++	return true;
++}
++
++void
++bufdataend(struct wlr_buffer *wlr_buffer)
++{
++}
++
++Buffer *
++bufmon(Monitor *m)
++{
++	/* A buffer of the pool that the scene isn't showing, to draw the bar on */
++	size_t i;
++	Buffer *buf = NULL;
++
++	for (i = 0; i < LENGTH(m->pool); i++) {
++		if (m->pool[i]) {
++			if (m->pool[i]->busy)
++				continue;
++			buf = m->pool[i];
++			break;
++		}
++
++		buf = ecalloc(1, sizeof(Buffer) + (size_t)m->b.width * 4 * m->b.height);
++		buf->image = drwl_image_create(NULL, m->b.width, m->b.height, buf->data);
++		wlr_buffer_init(&buf->base, &buffer_impl, m->b.width, m->b.height);
++		m->pool[i] = buf;
++		break;
++	}
++	if (!buf)
++		return NULL;
++
++	buf->busy = true;
++	LISTEN(&buf->base.events.release, &buf->release, bufrelease);
++	wlr_buffer_lock(&buf->base);
++	drwl_setimage(m->drw, buf->image);
++	return buf;
++}
++
++void
++bufrelease(struct wl_listener *listener, void *data)
++{
++	Buffer *buf = wl_container_of(listener, buf, release);
++	buf->busy = false;
++	wl_list_remove(&buf->release.link);
++}
++
+ void
+ buttonpress(struct wl_listener *listener, void *data)
+ {
+ 	struct wlr_pointer_button_event *event = data;
+ 	struct wlr_keyboard *keyboard;
+-	uint32_t mods;
++	uint32_t mods, occ;
+ 	Client *c = NULL;
+ 	LayerSurface *l = NULL;
++	Monitor *m;
+ 	const Button *b;
++	unsigned int i, click = ClkClient;
++	int x, bx;
++	Arg arg = {0};
+ 
+ 	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
+ 
+@@ -789,24 +932,45 @@ buttonpress(struct wl_listener *listener, void *data)
+ 		if (locked)
+ 			break;
+ 
+-		/* Change focus if the button was _pressed_ over a client
+-		   or a layer surface with on-demand keyboard interactivity */
+-		xytonode(cursor->x, cursor->y, NULL, &c, &l, NULL, NULL);
+-		if (c && (!client_is_unmanaged(c) || client_wants_focus(c))) {
+-			focusclient(c, NULL, 1);
+-		} else if (l && l->layer_surface->current.keyboard_interactive) {
+-			focusclient(NULL, l, 0);
++		/* On the bar: a workspace, or the status. Tags are found with the
++		 * same geometry drawbar() uses: only occupied or selected ones. */
++		if ((m = barat(cursor->x, cursor->y))) {
++			click = ClkStatus;
++			occ = occupiedtags(m, NULL);
++			bx = (int)((cursor->x - m->m.x) * m->wlr_output->scale);
++			for (i = 0, x = 0; i < LENGTH(tags); i++) {
++				if (!TAGSHOWN(m, occ, i))
++					continue;
++				if (bx >= x && bx < x + TEXTW(m, tags[i])) {
++					click = ClkTagBar;
++					arg.ui = 1u << i;
++					break;
++				}
++				x += TEXTW(m, tags[i]);
++			}
++		} else {
++			/* Change focus if the button was _pressed_ over a client
++			   or a layer surface with on-demand keyboard interactivity */
++			xytonode(cursor->x, cursor->y, NULL, &c, &l, NULL, NULL);
++			if (c && (!client_is_unmanaged(c) || client_wants_focus(c))) {
++				focusclient(c, NULL, 1);
++			} else if (l && l->layer_surface->current.keyboard_interactive) {
++				focusclient(NULL, l, 0);
++			}
+ 		}
+ 
+ 		keyboard = wlr_seat_get_keyboard(seat);
+ 		mods = keyboard ? wlr_keyboard_get_modifiers(keyboard) : 0;
+ 		for (b = buttons; b < END(buttons); b++) {
+-			if (CLEANMASK(mods) == CLEANMASK(b->mod) &&
++			if (CLEANMASK(mods) == CLEANMASK(b->mod) && click == b->click &&
+ 					event->button == b->button && b->func) {
+-				b->func(&b->arg);
++				b->func(click == ClkTagBar && b->arg.ui == 0 ? &arg : &b->arg);
+ 				return;
+ 			}
+ 		}
++		/* clicks on the bar go nowhere else */
++		if (click != ClkClient)
++			return;
+ 		break;
+ 	case WL_POINTER_BUTTON_STATE_RELEASED:
+ 		/* If you released any buttons, we exit interactive move/resize mode. */
+@@ -913,11 +1077,15 @@ cleanup(void)
+ 	wl_array_for_each(name, &offmons)
+ 		free(*name);
+ 	wl_array_release(&offmons);
++	if (status_event_source)
++		wl_event_source_remove(status_event_source);
+ 
+ 	wl_display_destroy(dpy);
+ 	/* Destroy after the wayland display (when the monitors are already destroyed)
+ 	   to avoid destroying them with an invalid scene output. */
+ 	wlr_scene_node_destroy(&scene->tree.node);
++
++	drwl_fini();
+ }
+ 
+ void
+@@ -956,6 +1124,16 @@ cleanupmon(struct wl_listener *listener, void *data)
+ 	closemon(m);
+ 	wlr_scene_node_destroy(&m->fullscreen_bg->node);
+ 	wlr_scene_node_destroy(&m->blur->node);
++
++	/* The bar: its buffers go once the scene stops showing them */
++	for (i = 0; i < LENGTH(m->pool); i++) {
++		if (m->pool[i])
++			wlr_buffer_drop(&m->pool[i]->base);
++	}
++	wlr_scene_node_destroy(&m->scene_buffer->node);
++	wlr_scene_node_destroy(&m->barblur->node);
++	drwl_setimage(m->drw, NULL);
++	drwl_destroy(m->drw);
+ 	free(m);
+ }
+ 
+@@ -1351,6 +1529,22 @@ createmon(struct wl_listener *listener, void *data)
+ 	wlr_output_commit_state(wlr_output, &state);
+ 	wlr_output_state_finish(&state);
+ 
++	/* The bar: a translucent buffer with the cached blur of the background
++	 * layer behind it (it's below every window), rounded at the corners away
++	 * from the screen edge. updatemons() places and sizes them. */
++	if (!(m->drw = drwl_create()))
++		die("failed to create drwl context");
++	m->barblur = wlr_scene_blur_create(layers[LyrBottom], 0, 0);
++	wlr_scene_blur_set_should_only_blur_bottom_layer(m->barblur, 1);
++	wlr_scene_blur_set_corner_radii(m->barblur, topbar
++			? corner_radii_new(0, 0, bar_corner_radius, bar_corner_radius)
++			: corner_radii_new(bar_corner_radius, bar_corner_radius, 0, 0));
++	m->scene_buffer = wlr_scene_buffer_create(layers[LyrBottom], NULL);
++	wlr_scene_buffer_set_corner_radii(m->scene_buffer, topbar
++			? corner_radii_new(0, 0, bar_corner_radius, bar_corner_radius)
++			: corner_radii_new(bar_corner_radius, bar_corner_radius, 0, 0));
++	updatebar(m);
++
+ 	wl_list_insert(&mons, &m->link);
+ 	printstatus();
+ 
+@@ -1733,6 +1927,101 @@ dirtomon(enum wlr_direction dir)
+ 	return selmon;
+ }
+ 
++void
++drawbar(Monitor *m)
++{
++	/* Like the Mac's sketchybar: one flat bar, workspaces on the left,
++	 * status items on the right, no layout symbol or window title. Only
++	 * occupied or selected workspaces are shown; otherwise as stock dwm: the
++	 * selected one highlighted the full bar height, urgent ones inverted. */
++	int x, w;
++	uint32_t i, occ, urg;
++	Buffer *buf;
++
++	if (!m->scene_buffer->node.enabled || !m->b.width || !(buf = bufmon(m)))
++		return;
++
++	drwl_setscheme(m->drw, colors[SchemeNorm]);
++	drwl_rect(m->drw, 0, 0, m->b.width, m->b.height, 1, 1);
++
++	if (m == selmon) /* status is only drawn on the selected monitor */
++		drawstatus(m, m->b.width - (int)roundf(barpadding * m->b.scale)
++				- drawstatus(m, 0, 0), 1);
++
++	occ = occupiedtags(m, &urg);
++	for (i = 0, x = 0; i < LENGTH(tags); i++) {
++		if (!TAGSHOWN(m, occ, i))
++			continue;
++		w = TEXTW(m, tags[i]);
++		drwl_setscheme(m->drw, colors[(m->tagset[m->seltags] >> i) & 1 ? SchemeSel : SchemeNorm]);
++		drwl_text(m->drw, x, 0, w, m->b.height, m->lrpad / 2, tags[i], (urg >> i) & 1);
++		x += w;
++	}
++
++	wlr_scene_buffer_set_dest_size(m->scene_buffer, m->b.real_width, m->b.real_height);
++	wlr_scene_buffer_set_buffer(m->scene_buffer, &buf->base);
++	wlr_buffer_unlock(&buf->base);
++}
++
++void
++drawbars(void)
++{
++	Monitor *m;
++
++	wl_list_for_each(m, &mons, link)
++		drawbar(m);
++}
++
++int
++drawstatus(Monitor *m, int x, int render)
++{
++	/* Draws (render = 1) or just measures (render = 0) the status text, which
++	 * may carry the small subset of status2d markup the x11 setup's bar has:
++	 *   ^c#rrggbb^  text colour    ^d^  default colour again
++	 *   ^f<px>^     move right <px> layout pixels (item padding)
++	 * Returns the width in buffer pixels. */
++	char buf[sizeof(stext)], *p, *seg, *end;
++	uint32_t scheme[3], rgb;
++	int w = 0, n, tw, i;
++
++	memcpy(buf, stext, sizeof(buf));
++	memcpy(scheme, colors[SchemeNorm], sizeof(scheme));
++	if (render)
++		drwl_setscheme(m->drw, scheme);
++	for (p = seg = buf; (p = strchr(p, '^')) && (end = strchr(p + 1, '^')); p = seg = end + 1) {
++		*p = *end = '\0';
++		if ((tw = (int)drwl_font_getwidth(m->drw, seg))) {
++			if (render)
++				drwl_text(m->drw, x + w, 0, tw, m->b.height, 0, seg, 0);
++			w += tw;
++		}
++		switch (p[1]) {
++		case 'c': /* exactly "#rrggbb", anything else is ignored */
++			if (p[2] != '#')
++				break;
++			for (i = 0; i < 6 && isxdigit((unsigned char)p[3 + i]); i++);
++			if (i == 6 && !p[9]) {
++				rgb = (uint32_t)strtoul(p + 3, NULL, 16);
++				scheme[ColFg] = rgb << 8 | 0xff;
++			}
++			break;
++		case 'd':
++			scheme[ColFg] = colors[SchemeNorm][ColFg];
++			break;
++		case 'f':
++			if ((n = atoi(p + 2)) > 0)
++				w += (int)roundf(n * m->b.scale);
++			break;
++		}
++	}
++	if ((tw = (int)drwl_font_getwidth(m->drw, seg))) {
++		if (render)
++			drwl_text(m->drw, x + w, 0, tw, m->b.height, 0, seg, 0);
++		w += tw;
++	}
++	return w;
++}
++
+ void
+ focusclient(Client *c, LayerSurface *l, int lift)
+ {
+@@ -2431,6 +2720,24 @@ moveresize(const Arg *arg)
+ 	}
+ }
+ 
++uint32_t
++occupiedtags(Monitor *m, uint32_t *urg)
++{
++	Client *c;
++	uint32_t occ = 0;
++
++	if (urg)
++		*urg = 0;
++	wl_list_for_each(c, &clients, link) {
++		if (c->mon != m)
++			continue;
++		occ |= c->tags;
++		if (urg && c->isurgent)
++			*urg |= c->tags;
++	}
++	return occ;
++}
++
+ void
+ outputmgrapply(struct wl_listener *listener, void *data)
+ {
+@@ -2570,39 +2877,9 @@ pointerfocus(Client *c, LayerSurface *l, struct wlr_surface *surface, double sx,
+ void
+ printstatus(void)
+ {
+-	Monitor *m = NULL;
+-	Client *c;
+-	uint32_t occ, urg, sel;
+-
+-	wl_list_for_each(m, &mons, link) {
+-		occ = urg = 0;
+-		wl_list_for_each(c, &clients, link) {
+-			if (c->mon != m)
+-				continue;
+-			occ |= c->tags;
+-			if (c->isurgent)
+-				urg |= c->tags;
+-		}
+-		if ((c = focustop(m))) {
+-			printf("%s title %s\n", m->wlr_output->name, client_get_title(c));
+-			printf("%s appid %s\n", m->wlr_output->name, client_get_appid(c));
+-			printf("%s fullscreen %d\n", m->wlr_output->name, c->isfullscreen);
+-			printf("%s floating %d\n", m->wlr_output->name, c->isfloating);
+-			sel = c->tags;
+-		} else {
+-			printf("%s title \n", m->wlr_output->name);
+-			printf("%s appid \n", m->wlr_output->name);
+-			printf("%s fullscreen \n", m->wlr_output->name);
+-			printf("%s floating \n", m->wlr_output->name);
+-			sel = 0;
+-		}
+-
+-		printf("%s selmon %u\n", m->wlr_output->name, m == selmon);
+-		printf("%s tags %"PRIu32" %"PRIu32" %"PRIu32" %"PRIu32"\n",
+-			m->wlr_output->name, occ, m->tagset[m->seltags], sel, urg);
+-		printf("%s layout %s\n", m->wlr_output->name, m->ltsymbol);
+-	}
+-	fflush(stdout);
++	/* With the built-in bar there's nothing to print for an external one:
++	 * everything that used to print the state now redraws the bars */
++	drawbars();
+ }
+ 
+ void
+@@ -3203,6 +3480,12 @@ setup(void)
+ 	text_input_manager = wlr_text_input_manager_v3_create(dpy);
+ 	input_method_relay = input_method_relay_create();
+ 
++	/* The bar: fonts, and the status text from stdin unless that's a terminal */
++	drwl_init();
++	if (!isatty(STDIN_FILENO) && fd_set_nonblock(STDIN_FILENO) == 0)
++		status_event_source = wl_event_loop_add_fd(event_loop,
++				STDIN_FILENO, WL_EVENT_READABLE, statusin, NULL);
++
+ 	/* Make sure XWayland clients don't connect to the parent X server,
+ 	 * e.g when running in the x11 backend or the wayland backend and the
+ 	 * compositor has Xwayland support */
+@@ -3301,7 +3584,14 @@ snapshot(struct wlr_scene_node *node, struct wlr_scene_tree *parent, void *data)
+ void
+ spawn(const Arg *arg)
+ {
++	int devnull;
++
+ 	if (fork() == 0) {
++		/* stdin is the status pipe: programs started here mustn't read it */
++		if ((devnull = open("/dev/null", O_RDONLY)) > STDIN_FILENO) {
++			dup2(devnull, STDIN_FILENO);
++			close(devnull);
++		}
+ 		dup2(STDERR_FILENO, STDOUT_FILENO);
+ 		setsid();
+ 		execvp(((char **)arg->v)[0], (char **)arg->v);
+@@ -3319,6 +3609,38 @@ startdrag(struct wl_listener *listener, void *data)
+ 		drag->icon->data = &wlr_scene_drag_icon_create(drag_icon, drag->icon)->node;
+ }
+ 
++int
++statusin(int fd, uint32_t mask, void *data)
++{
++	/* The status program writes one line per update. Read what's there
++	 * and show the last complete line; keep a partial one for next time. */
++	static char line[sizeof(stext)];
++	static size_t len;
++	char *nl, *start;
++	ssize_t n;
++
++	while ((n = read(fd, line + len, sizeof(line) - 1 - len)) > 0) {
++		len += (size_t)n;
++		line[len] = '\0';
++		if ((nl = strrchr(line, '\n'))) {
++			*nl = '\0';
++			start = strrchr(line, '\n');
++			snprintf(stext, sizeof(stext), "%s", start ? start + 1 : line);
++			len = strlen(nl + 1);
++			memmove(line, nl + 1, len + 1);
++			drawbars();
++		} else if (len == sizeof(line) - 1) {
++			len = 0; /* a line too long for the bar: drop it */
++		}
++	}
++	/* End of file or an error: the status program is gone, keep its last line */
++	if (n == 0 || (errno != EAGAIN && errno != EINTR)) {
++		wl_event_source_remove(status_event_source);
++		status_event_source = NULL;
++	}
++	return 0;
++}
++
+ void
+ tag(const Arg *arg)
+ {
+@@ -3581,6 +3903,43 @@ unmapnotify(struct wl_listener *listener, void *data)
+ 	motionnotify(0, NULL, 0, 0, 0, 0);
+ }
+ 
++void
++updatebar(Monitor *m)
++{
++	/* Size the bar for its monitor and reload the font if the scale changed */
++	size_t i;
++	int rw, rh, on = m->wlr_output->enabled && showbar;
++	char fontattrs[16];
++
++	wlr_output_transformed_resolution(m->wlr_output, &rw, &rh);
++	m->b.width = rw;
++	m->b.real_width = (int)((float)m->b.width / m->wlr_output->scale);
++
++	wlr_scene_node_set_enabled(&m->scene_buffer->node, on);
++	wlr_scene_node_set_enabled(&m->barblur->node, on && blur_data.num_passes > 0);
++
++	for (i = 0; i < LENGTH(m->pool); i++) {
++		if (m->pool[i]) {
++			wlr_buffer_drop(&m->pool[i]->base);
++			m->pool[i] = NULL;
++		}
++	}
++
++	if (m->drw->font && m->b.scale == m->wlr_output->scale)
++		return;
++
++	if (m->drw->font)
++		drwl_font_destroy(m->drw->font);
++	snprintf(fontattrs, sizeof(fontattrs), "dpi=%.2f", 96. * m->wlr_output->scale);
++	if (!(drwl_font_create(m->drw, LENGTH(fonts), fonts, fontattrs)))
++		die("Could not load font");
++
++	m->b.scale = m->wlr_output->scale;
++	m->lrpad = m->drw->font->height;
++	m->b.height = MAX(m->drw->font->height + 2, (int)roundf(barheight * m->b.scale));
++	m->b.real_height = (int)roundf((float)m->b.height / m->b.scale);
++}
++
+ void
+ updatemons(struct wl_listener *listener, void *data)
+ {
+@@ -3606,6 +3965,9 @@ updatemons(struct wl_listener *listener, void *data)
+ 			continue;
+ 		config_head = wlr_output_configuration_head_v1_create(config, m->wlr_output);
+ 		config_head->state.enabled = 0;
++		/* its bar would stay where it is in the layout */
++		wlr_scene_node_set_enabled(&m->scene_buffer->node, 0);
++		wlr_scene_node_set_enabled(&m->barblur->node, 0);
+ 		if (m->asleep)
+ 			continue;
+ 
+@@ -3653,6 +4015,15 @@ updatemons(struct wl_listener *listener, void *data)
+ 		wlr_scene_node_set_position(&m->blur->node, m->m.x, m->m.y);
+ 		wlr_scene_optimized_blur_set_size(m->blur, m->m.width, m->m.height);
+ 
++		/* The bar, before arrangelayers() takes its height off the window area */
++		updatebar(m);
++		wlr_scene_node_set_position(&m->scene_buffer->node, m->m.x,
++				m->m.y + (topbar ? 0 : m->m.height - m->b.real_height));
++		wlr_scene_node_set_position(&m->barblur->node, m->m.x,
++				m->m.y + (topbar ? 0 : m->m.height - m->b.real_height));
++		wlr_scene_blur_set_size(m->barblur, m->b.real_width, m->b.real_height);
++		drawbar(m);
++
+ 		if (m->lock_surface) {
+ 			struct wlr_scene_tree *scene_tree = m->lock_surface->surface->data;
+ 			wlr_scene_node_set_position(&scene_tree->node, m->m.x, m->m.y);
+-- 
+2.54.0 (Apple Git-157)
+

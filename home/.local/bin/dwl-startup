@@ -1,0 +1,15 @@
+#!/bin/sh
+# dwl-startup: run by dwl once it's up (dwl -s, see ~/.zprofile), with
+# WAYLAND_DISPLAY set. dwl stops it, and whatever it started, on exit.
+
+# Hand the session to systemd --user and D-Bus activated services, so
+# xdg-desktop-portal-wlr can find dwl (screen sharing in Firefox).
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
+
+# Wallpaper: on empty workspaces, behind the 15px gaps, and blurred behind
+# the bar and the terminal, like the Mac's. swaybg scales it to fill each
+# monitor, cropping the edges. If the image is missing, dwl's root colour
+# shows instead: the same dark tone as the nvim panels (colorscheme.lua
+# panel_bg).
+wallpaper=/usr/share/backgrounds/wayland-lazy-setup/wallpaper.jpg
+[ -r "$wallpaper" ] && exec swaybg -m fill -i "$wallpaper" </dev/null

@@ -1,0 +1,256 @@
+/*
+ * wayland-lazy-setup: dwl set up like the Mac (~/.config on the MacBook):
+ *   keys + layout  dwmac/dwmac.toml (Cmd -> Super)
+ *   bar            sketchybar/ (Monokai, workspaces left, status right,
+ *                  translucent with blur)
+ *   borders        borders/bordersrc (JankyBorders: 5px round, focused green)
+ *   windows        rounded corners and shadows like macOS; blur behind
+ *                  translucent ones (foot, like Ghostty's background-blur)
+ * Needs the patches in patches/ (applied by install.sh in order).
+ */
+
+/* Taken from https://github.com/djpohly/dwl/issues/466 */
+#define COLOR(hex)    { ((hex >> 24) & 0xFF) / 255.0f, \
+                        ((hex >> 16) & 0xFF) / 255.0f, \
+                        ((hex >> 8) & 0xFF) / 255.0f, \
+                        (hex & 0xFF) / 255.0f }
+/* appearance */
+static const int sloppyfocus               = 1;  /* focus follows mouse */
+static const int bypass_surface_visibility = 0;  /* 1 means idle inhibitors will disable idle tracking even if it's surface isn't visible  */
+static const unsigned int borderpx         = 5;  /* JankyBorders width=5.0 */
+static const int gappx                     = 15; /* dwmac [gaps]: 15 everywhere */
+static const unsigned int snap             = 32; /* snap pixel */
+static const float rootcolor[]             = COLOR(0x1f201bff); /* under the wallpaper */
+static const float bordercolor[]           = COLOR(0x27282260); /* JankyBorders inactive BG1 0x60272822 */
+static const float focuscolor[]            = COLOR(0x28C840ff); /* JankyBorders active MACOS_GREEN */
+static const float urgentcolor[]           = COLOR(0xF92672ff); /* Monokai red */
+static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You can also use glsl colors */
+
+/* bar, like sketchybar/sketchybarrc */
+static const int showbar                   = 1;  /* 0 means no bar */
+static const int topbar                    = 1;  /* sketchybar position=top */
+static const int barheight                 = 32; /* sketchybar height=32 */
+static const int barpadding                = 10; /* sketchybar padding_right=10 (status side) */
+static const int bar_corner_radius         = 0;  /* square, like sketchybar's full-width bar */
+/* sketchybar label.font="GoMono Nerd Font:Regular:13.0"; size=10pt = 13px at 96 dpi */
+static const char *fonts[]                 = { "GoMono Nerd Font:size=10", "monospace:size=10" };
+/* Monokai, from sketchybar/colors.sh; RRGGBBAA */
+static uint32_t colors[][3]                = {
+	/*               fg          bg          border (unused) */
+	[SchemeNorm] = { 0xF8F8F2ff, 0x272822e6, 0 }, /* WHITE on BAR_COLOR 0xe6272822 (90%) */
+	[SchemeSel]  = { 0x272822ff, 0x28C840ff, 0 }, /* active workspace: full-height MACOS_GREEN */
+};
+
+/* rounded corners, shadows and blur, see scenefx */
+static const int corner_radius             = 10; /* macOS window corners; 0 disables them */
+static const int corner_radius_only_floating = 0; /* 1 means only floating windows have rounded corners */
+static const int shadow_sigma              = 15; /* blur sigma and size of window shadows, 0 disables them */
+static const float shadow_color[]          = COLOR(0x00000080);
+/* blur behind translucent windows and the bar (Ghostty background-blur = 10,
+ * sketchybar blur_radius = 20). Tiled windows and the bar reuse one cached
+ * blur of the wallpaper; floating ones blur live. 0 passes disables it */
+static const struct blur_data blur_data    = { .num_passes = 2, .radius = 5, .noise = 0.02f,
+                                               .brightness = 0.9f, .contrast = 0.9f, .saturation = 1.1f };
+
+/* tagging: dwmac persistent-workspaces 1..10 */
+static const char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" };
+
+/* logging */
+static int log_level = WLR_ERROR;
+
+static const Rule rules[] = {
+	/* app_id             title                 tags mask     isfloating   monitor */
+	{ "firefox",          "Picture-in-Picture", 0,            1,           -1 },
+	/* default/example rule: can be changed but cannot be eliminated; at least one rule must exist */
+};
+
+/* layout(s): dwmac master-stack, master on the left */
+static const Layout layouts[] = {
+	/* symbol     arrange function */
+	{ "[]=",      tile },
+};
+
+/* monitors */
+/* (x=-1, y=-1) is reserved as an "autoconfigure" monitor position indicator
+ * WARNING: negative values other than (-1, -1) cause problems with Xwayland clients due to
+ * https://gitlab.freedesktop.org/xorg/xserver/-/issues/899 */
+static const MonitorRule monrules[] = {
+	/* name       mfact  nmaster scale layout       rotate/reflect                x    y */
+	/* dwmac default-mfact = 0.7 */
+	{ NULL,       0.70f, 1,      1,    &layouts[0], WL_OUTPUT_TRANSFORM_NORMAL,   -1,  -1 },
+	/* default monitor rule: can be changed but cannot be eliminated; at least one monitor rule must exist */
+};
+
+/* keyboard */
+static const struct xkb_rule_names xkb_rules = {
+	/* can specify fields: rules, model, layout, variant, options */
+	.layout = "pl",
+	.options = NULL,
+};
+
+static const int repeat_rate = 25;
+static const int repeat_delay = 600;
+
+/* Trackpad: tap-to-click off (the Mac has Clicking = 0), natural scrolling
+ * as macOS does by default */
+static const int tap_to_click = 0;
+static const int tap_and_drag = 1;
+static const int drag_lock = 1;
+static const int natural_scrolling = 1; /* touchpads only; mice keep the classic direction */
+static const int disable_while_typing = 1;
+static const int left_handed = 0;
+static const int middle_button_emulation = 0;
+/* You can choose between:
+LIBINPUT_CONFIG_SCROLL_NO_SCROLL
+LIBINPUT_CONFIG_SCROLL_2FG
+LIBINPUT_CONFIG_SCROLL_EDGE
+LIBINPUT_CONFIG_SCROLL_ON_BUTTON_DOWN
+*/
+static const enum libinput_config_scroll_method scroll_method = LIBINPUT_CONFIG_SCROLL_2FG;
+
+/* You can choose between:
+LIBINPUT_CONFIG_CLICK_METHOD_NONE
+LIBINPUT_CONFIG_CLICK_METHOD_BUTTON_AREAS
+LIBINPUT_CONFIG_CLICK_METHOD_CLICKFINGER
+*/
+static const enum libinput_config_click_method click_method = LIBINPUT_CONFIG_CLICK_METHOD_BUTTON_AREAS;
+
+/* You can choose between:
+LIBINPUT_CONFIG_SEND_EVENTS_ENABLED
+LIBINPUT_CONFIG_SEND_EVENTS_DISABLED
+LIBINPUT_CONFIG_SEND_EVENTS_DISABLED_ON_EXTERNAL_MOUSE
+*/
+static const uint32_t send_events_mode = LIBINPUT_CONFIG_SEND_EVENTS_ENABLED;
+
+/* You can choose between:
+LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT
+LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE
+*/
+/* mice: no acceleration (on the Mac LinearMouse's disableAcceleration) */
+static const enum libinput_config_accel_profile accel_profile = LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT;
+/* touchpads and TrackPoints keep libinput's curve; flat makes TrackPoints crawl */
+static const enum libinput_config_accel_profile accel_profile_builtin = LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE;
+static const double accel_speed = 0.0;
+
+/* You can choose between:
+LIBINPUT_CONFIG_TAP_MAP_LRM -- 1/2/3 finger tap maps to left/right/middle
+LIBINPUT_CONFIG_TAP_MAP_LMR -- 1/2/3 finger tap maps to left/middle/right
+*/
+static const enum libinput_config_tap_button_map button_map = LIBINPUT_CONFIG_TAP_MAP_LRM;
+
+/* key definitions: Cmd on the Mac = Super here */
+#define MODKEY WLR_MODIFIER_LOGO
+
+/* helper for spawning shell commands in the pre dwm-5.0 fashion */
+#define SHCMD(cmd) { .v = (const char*[]){ "/bin/sh", "-c", cmd, NULL } }
+
+/* commands */
+static const char *termcmd[] = { "foot", NULL };
+/* dressed like the bar, so it opens exactly over it (with the bar's blur and
+ * corners, see patches/08-layerfx.diff); -i: case-insensitive like Spotlight.
+ * Colours are RRGGBBAA: -N/-n normal bg/fg, -M/-m prompt, -S/-s selection */
+static const char *menucmd[] = { "wmenu-run", "-i", "-H", "32", "-f", "GoMono Nerd Font 10",
+	"-N", "272822e6", "-n", "F8F8F2ff", "-M", "272822e6", "-m", "F8F8F2ff",
+	"-S", "28C840ff", "-s", "272822ff", NULL };
+
+/* media keys: on the Mac the OS handles these, here we do; the bar picks up
+ * volume changes on its own (pactl subscribe in dwl-status) */
+static const char *volup[]    = { "wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+", NULL };
+static const char *voldown[]  = { "wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "5%-", NULL };
+static const char *volmute[]  = { "wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle", NULL };
+static const char *micmute[]  = { "wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle", NULL };
+static const char *lightup[]  = { "brightnessctl", "-q", "set", "5%+", NULL };
+static const char *lightdown[]= { "brightnessctl", "-q", "set", "5%-", NULL };
+
+/* Keys are matched by their unshifted symbol too, so Shift bindings use
+ * XKB_KEY_1, XKB_KEY_minus etc. whatever the layout puts on Shift. */
+static const Key keys[] = {
+	/* modifier                  key                  function          argument */
+
+	/* ---- dwmac.toml [mode.main.binding], one for one ---- */
+	/* cmd-enter: terminal */
+	{ MODKEY,                    XKB_KEY_Return,      spawn,            {.v = termcmd} },
+	/* cmd-q: close focused window */
+	{ MODKEY,                    XKB_KEY_q,           killclient,       {0} },
+	/* cmd-j / cmd-k: focus next / prev (no wrap-around) */
+	{ MODKEY,                    XKB_KEY_j,           focusdir,         {.i = +1} },
+	{ MODKEY,                    XKB_KEY_k,           focusdir,         {.i = -1} },
+	/* cmd-h / cmd-l: mfact -0.05 / +0.05 */
+	{ MODKEY,                    XKB_KEY_h,           setmfact,         {.f = -0.05f} },
+	{ MODKEY,                    XKB_KEY_l,           setmfact,         {.f = +0.05f} },
+	/* cmd-shift-enter: move-node-to-master */
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_Return,      tomaster,         {0} },
+	/* cmd-shift-j / cmd-shift-k: swap next / prev */
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_j,           swapstack,        {.i = +1} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_k,           swapstack,        {.i = -1} },
+	/* cmd-shift-h / cmd-shift-l: move left / right (floating windows, 50px) */
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_h,           movefloat,        {.i = -50} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_l,           movefloat,        {.i = +50} },
+	/* cmd-shift-minus / cmd-shift-equal: resize smart -50 / +50 (floating windows) */
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_minus,       resizefloat,      {.i = -50} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_equal,       resizefloat,      {.i = +50} },
+	/* cmd-1..0: workspace 1..10; cmd-shift-1..0: move window there and follow */
+	{ MODKEY,                    XKB_KEY_1,           view,             {.ui = 1 << 0} },
+	{ MODKEY,                    XKB_KEY_2,           view,             {.ui = 1 << 1} },
+	{ MODKEY,                    XKB_KEY_3,           view,             {.ui = 1 << 2} },
+	{ MODKEY,                    XKB_KEY_4,           view,             {.ui = 1 << 3} },
+	{ MODKEY,                    XKB_KEY_5,           view,             {.ui = 1 << 4} },
+	{ MODKEY,                    XKB_KEY_6,           view,             {.ui = 1 << 5} },
+	{ MODKEY,                    XKB_KEY_7,           view,             {.ui = 1 << 6} },
+	{ MODKEY,                    XKB_KEY_8,           view,             {.ui = 1 << 7} },
+	{ MODKEY,                    XKB_KEY_9,           view,             {.ui = 1 << 8} },
+	{ MODKEY,                    XKB_KEY_0,           view,             {.ui = 1 << 9} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_1,           tagview,          {.ui = 1 << 0} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_2,           tagview,          {.ui = 1 << 1} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_3,           tagview,          {.ui = 1 << 2} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_4,           tagview,          {.ui = 1 << 3} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_5,           tagview,          {.ui = 1 << 4} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_6,           tagview,          {.ui = 1 << 5} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_7,           tagview,          {.ui = 1 << 6} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_8,           tagview,          {.ui = 1 << 7} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_9,           tagview,          {.ui = 1 << 8} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_0,           tagview,          {.ui = 1 << 9} },
+
+	/* ---- not in dwmac: things macOS gives you for free ---- */
+	/* launcher, where Spotlight is (Cmd+Space) */
+	{ MODKEY,                    XKB_KEY_space,       spawn,            {.v = menucmd} },
+	/* other monitor: dwl keeps tags per monitor, dwmac pins workspaces to monitors */
+	{ MODKEY,                    XKB_KEY_comma,       focusmon,         {.i = WLR_DIRECTION_LEFT} },
+	{ MODKEY,                    XKB_KEY_period,      focusmon,         {.i = WLR_DIRECTION_RIGHT} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_comma,       tagmon,           {.i = WLR_DIRECTION_LEFT} },
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_period,      tagmon,           {.i = WLR_DIRECTION_RIGHT} },
+	/* log out of dwl */
+	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_q,           quit,             {0} },
+	/* media keys */
+	{ 0,         XKB_KEY_XF86AudioRaiseVolume,        spawn,            {.v = volup} },
+	{ 0,         XKB_KEY_XF86AudioLowerVolume,        spawn,            {.v = voldown} },
+	{ 0,         XKB_KEY_XF86AudioMute,               spawn,            {.v = volmute} },
+	{ 0,         XKB_KEY_XF86AudioMicMute,            spawn,            {.v = micmute} },
+	{ 0,         XKB_KEY_XF86MonBrightnessUp,         spawn,            {.v = lightup} },
+	{ 0,         XKB_KEY_XF86MonBrightnessDown,       spawn,            {.v = lightdown} },
+	/* screenshots to ~/Pictures (Mac: Cmd+Shift+3 / Cmd+Shift+4); slurp
+	 * picks the area, Escape cancels */
+	{ 0,                         XKB_KEY_Print,       spawn,            SHCMD("mkdir -p ~/Pictures && grim ~/Pictures/$(date +%Y-%m-%d_%H%M%S).png") },
+	{ WLR_MODIFIER_SHIFT,        XKB_KEY_Print,       spawn,            SHCMD("g=$(slurp) && mkdir -p ~/Pictures && grim -g \"$g\" ~/Pictures/$(date +%Y-%m-%d_%H%M%S).png") },
+
+	/* Ctrl-Alt-Backspace and Ctrl-Alt-Fx used to be handled by X server */
+	{ WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT,XKB_KEY_BackSpace, quit, {0} },
+	/* Ctrl-Alt-Fx is used to switch to another VT, if you don't know what a VT is
+	 * do not remove them.
+	 */
+#define CHVT(n) { WLR_MODIFIER_CTRL|WLR_MODIFIER_ALT,XKB_KEY_F##n, chvt, {.ui = (n)} }
+	CHVT(1), CHVT(2), CHVT(3), CHVT(4), CHVT(5), CHVT(6),
+	CHVT(7), CHVT(8), CHVT(9), CHVT(10), CHVT(11), CHVT(12),
+};
+
+static const Button buttons[] = {
+	/* click       modifier  button      function        argument */
+	{ ClkTagBar,   0,        BTN_LEFT,   view,           {0} }, /* sketchybar click_script; {0}: the tag clicked */
+	{ ClkClient,   MODKEY,   BTN_LEFT,   moveresize,     {.ui = CurMove} },
+	{ ClkClient,   MODKEY,   BTN_RIGHT,  moveresize,     {.ui = CurResize} },
+};
+
+static const Axis axes[] = {
+	{ 0, 0, NULL, {0} },
+	/* does nothing, but the array cannot be empty */
+};

@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# dwl-status: the right half of the dwl bar, laid out like the Mac's
+# sketchybar (~/.config/sketchybar): VOLUME, BATTERY, DATE, TIME.
+#
+# It prints a line whenever the status changes; dwl reads them on its stdin
+# and draws the latest as its status text (~/.zprofile connects the two).
+# The markup is the small status2d subset src/dwl/patches/04-bar.diff draws:
+#   ^c#rrggbb^  colour    ^d^  default colour    ^f<px>^  move right <px>
+#
+#   dwl-status          keep the bar updated (started by ~/.zprofile)
+#   dwl-status --once   print one status line and exit (for debugging)
+#
+# Volume updates the moment it changes (pactl subscribe), like sketchybar's
+# volume_change event; the rest is polled.
+
+set -u
+
+# sketchybar/colors.sh
+WHITE='#F8F8F2'
+RED='#F92672'
+YELLOW='#E6DB74'
+
+PAD=13       # sketchybar: item padding 3 + label padding 10, each side
+INTERVAL=15  # seconds; sketchybar clock.sh update_freq=15
+POWER_SUPPLY=${DWL_STATUS_POWER_SUPPLY:-/sys/class/power_supply} # override for testing
+
+# item TEXT [COLOUR]
+item() {
+	if [[ -n ${2:-} && $2 != "$WHITE" ]]; then
+		printf '^f%d^^c%s^%s^d^^f%d^' "$PAD" "$2" "$1" "$PAD"
+	else
+		printf '^f%d^%s^f%d^' "$PAD" "$1" "$PAD"
+	fi
+}
+
+# plugins/volume.sh: "VOLUME: 40%", red "VOLUME: MUTED"
+volume() {
+	local out vol
+	out=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null) || return 0
+	if [[ $out == *MUTED* ]]; then
+		item "VOLUME: MUTED" "$RED"
+		return
+	fi
+	vol=${out#Volume: }   # "0.40"
+	vol=${vol%% *}
+	[[ $vol =~ ^[0-9]+\.[0-9]+$ ]] || return 0
+	item "VOLUME: $((10#${vol/./}))%"
+}
+
+# plugins/battery.sh: "BATTERY: 80%", yellow "BATTERY: 80% +" on AC power,
+# red at 20% or less. Several batteries (ThinkPad BAT0 + BAT1) count as one.
+battery() {
+	local ps now=0 full=0 sum=0 n=0 ac=0 pct
+	for ps in "$POWER_SUPPLY"/*; do
+		[[ -r $ps/type ]] || continue
+		case $(<"$ps/type") in
+		Battery)
+			# skip mice/headsets that report a battery
+			[[ -r $ps/scope && $(<"$ps/scope") == Device ]] && continue
+			[[ -r $ps/present && $(<"$ps/present") == 0 ]] && continue
+			if [[ -r $ps/energy_now && -r $ps/energy_full ]]; then
+				now=$((now + $(<"$ps/energy_now"))) full=$((full + $(<"$ps/energy_full")))
+			elif [[ -r $ps/charge_now && -r $ps/charge_full ]]; then
+				now=$((now + $(<"$ps/charge_now"))) full=$((full + $(<"$ps/charge_full")))
+			elif [[ -r $ps/capacity ]]; then
+				sum=$((sum + $(<"$ps/capacity"))) n=$((n + 1))
+			fi
+			if [[ -r $ps/status ]]; then
+				case $(<"$ps/status") in Charging | Full | "Not charging") ac=1 ;; esac
+			fi
+			;;
+		Mains | USB)
+			[[ -r $ps/online && $(<"$ps/online") == 1 ]] && ac=1
+			;;
+		esac
+	done
+	if ((full > 0)); then
+		pct=$(((now * 100 + full / 2) / full))
+	elif ((n > 0)); then
+		pct=$((sum / n))
+	else
+		return 0 # no battery (desktop): no item, like sketchybar
+	fi
+	((pct > 100)) && pct=100
+
+	if ((ac)); then
+		item "BATTERY: ${pct}% +" "$YELLOW"
+	elif ((pct <= 20)); then
+		item "BATTERY: ${pct}%" "$RED"
+	else
+		item "BATTERY: ${pct}%"
+	fi
+}
+
+status() {
+	local date time
+	printf -v date '%(%A %d %B %Y)T' -1 # plugins/date.sh
+	printf -v time '%(%H:%M)T' -1       # plugins/clock.sh
+	printf '%s%s%s%s' "$(volume)" "$(battery)" "$(item "DATE: $date")" "$(item "TIME: $time")"
+}
+
+if [[ ${1:-} == --once ]]; then
+	status
+	echo
+	exit 0
+fi
+
+# Redraw on SIGUSR1; the pactl watcher sends one per volume/default-sink change.
+trap ':' USR1
+watcher=
+if command -v pactl >/dev/null; then
+	(
+		while :; do
+			pactl subscribe 2>/dev/null | while read -r line; do
+				case $line in
+				*" on sink "* | *" on server "*) kill -USR1 $$ 2>/dev/null ;;
+				esac
+			done
+			sleep 5 # pipewire-pulse restarting; resubscribe
+		done
+	) &
+	watcher=$!
+fi
+trap '[[ -n $watcher ]] && pkill -P "$watcher"; [[ -n $watcher ]] && kill "$watcher"' EXIT
+# When dwl is gone, a write fails and we exit, which stops the watcher too
+# (SIGPIPE would kill us without running the EXIT trap). Set after starting
+# the watcher, which would inherit it.
+trap '' PIPE
+
+last=
+while :; do
+	s=$(status)
+	if [[ $s != "$last" ]]; then
+		printf '%s\n' "$s" 2>/dev/null || exit 0 # dwl is gone
+		last=$s
+	fi
+	# wake on the minute so the clock flips on time, or on a signal
+	printf -v sec '%(%S)T' -1
+	nap=$((60 - 10#$sec))
+	((nap > INTERVAL)) && nap=$INTERVAL
+	sleep "$nap" &
+	wait $! 2>/dev/null
+	kill $! 2>/dev/null
+done

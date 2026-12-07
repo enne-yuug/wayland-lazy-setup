@@ -1,0 +1,190 @@
+# wayland-lazy-setup
+
+My "lazy" Wayland desktop for Arch Linux: **dwl**, **foot**, **wmenu** and
+**Firefox**, plus zsh and my nvim config, set up to feel like my Mac (dwmac,
+Ghostty, sketchybar, JankyBorders). Unlike its X11 twin, x11-lazy-setup, it
+has the Mac's looks too: the bar and
+the terminal are translucent with the wallpaper blurred behind them, and
+windows have rounded corners and shadows. One script installs it on a running
+machine or into an image root.
+
+## Install
+
+On an Arch machine, as the user who will use the desktop:
+
+```sh
+git clone <this repo> ~/proj/wayland-lazy-setup
+cd ~/proj/wayland-lazy-setup
+./install.sh            # shows what it will do, then asks; sudo for system steps
+```
+
+Then log in on tty1. dwl starts by itself (`~/.zprofile` → `dwl -s dwl-startup`,
+with `dwl-status` feeding the bar).
+
+The script is safe to re-run. Every step checks first and skips what's done:
+
+| Step | What it does |
+|---|---|
+| packages | `pacman -Syu --needed` from `packages.txt` + `build-packages.txt` |
+| build | dwl and wmenu from the pinned upstream commit in `src/<name>/PIN`, with `src/<name>/patches/*.diff` (in order) and, for dwl, `src/dwl/config.h`, installed to `/usr/local`. It rebuilds only when PIN, patches or config.h change. powerlevel10k (AUR-only) is installed from a pinned commit to `/usr/local/share/zsh-theme-powerlevel10k`. |
+| config | Symlinks `home/` into your home: each file at the top level, each entry of `.config/`, each file of `.local/bin/`. Anything already there is moved aside as `*.bak-<date>`. Then installs `system/` into `/`, makes zsh your login shell, and enables NetworkManager, unless something else (systemd-networkd, iwd, …) already runs the network. |
+| user-tools | nvim plugins (at the `lazy-lock.json` commits), treesitter parsers, Mason LSPs/tools and blink.cmp's matcher, via `scripts/nvim-bootstrap.lua`; `jupytext` (uv tool); gitstatusd for the prompt. |
+
+Because the configs are symlinked, editing `~/.config/nvim` or `~/.zshrc` edits
+this repo.
+
+### Options
+
+```
+-y, --yes          don't ask; pacman runs with --noconfirm
+-n, --dry-run      print every command instead of running it
+    --root DIR     install into a target root instead (see below); needs --user
+    --user NAME    whose home to set up (default: you)
+    --copy         copy configs instead of symlinking
+    --no-packages / --no-build / --no-config / --no-user-tools
+                   skip a step
+```
+
+### Into an image root (`--root`)
+
+For building images (see Live ISO below). Run it as root on an Arch host that has
+`arch-install-scripts`:
+
+```sh
+# an empty root needs a base system and the user first:
+pacstrap -c -G -M /path/to/airootfs base
+useradd -R /path/to/airootfs -m -u 1000 -G wheel -s /usr/bin/zsh live
+./install.sh --root /path/to/airootfs --user live --yes
+```
+
+What changes in this mode:
+
+- Packages go into the root with `pacstrap`. Build dependencies are installed on the host.
+- dwl and wmenu are built on the host and installed with `DESTDIR`.
+- Configs are **copied**, not linked, and owned by the user's uid and gid from the root's `/etc/passwd`.
+- The login shell is set with `usermod -R`, and NetworkManager is enabled with `systemctl --root`.
+- The user-tools step runs inside `arch-chroot` as that user, so the image's nvim works offline.
+
+`image/build.sh` uses this mode to build the live ISO. Another image builder
+could do the same, and pass `--no-packages` if it installs `packages.txt` itself.
+
+## Live ISO
+
+On an Arch x86_64 machine with `archiso` and `arch-install-scripts`:
+
+```sh
+sudo ./image/build.sh                              # ISO in out/
+sudo ./image/build.sh -o /run/media/$USER/Ventoy   # or straight onto the stick
+run_archiso -b -i out/wayland-lazy-setup-*.iso     # try it in QEMU (BIOS; -u for UEFI)
+```
+
+The ISO boots by BIOS or UEFI, from Ventoy too, and logs in on tty1 as `live`
+straight into dwl. `live` has no password and passwordless sudo. Everything
+`install.sh` sets up is there, including nvim's plugins and language servers,
+so it works offline. NetworkManager runs the network (`nmtui`).
+
+In a VM without 3D acceleration (no `/dev/dri/renderD*`), `~/.zprofile` lets
+dwl render in software (llvmpipe). It's slow, but everything still shows,
+blur included.
+
+It's also the bench test stick for refurbished laptops: `image/test-packages.txt`
+lists every tool the pre-sale checklist uses (hardware inventory, Memtest86+,
+battery, GPU, key testers, audio, webcam, Bluetooth, fingerprint and smart card
+readers, SMART and secure erase, sensors and CPU stress), grouped by checklist
+section. They go into the image only, not onto machines set up with
+`install.sh`. Bluetooth and the smart card daemon start on boot. To add a tool,
+add a line there and rebuild; `build.sh` checks every name with `pacman -Si`
+before it starts. For the GPU there is `eglinfo -B` and `glmark2-es2-wayland`
+(`glxinfo` needs X, which isn't here); for keys, `wev`.
+
+How it's built:
+- It starts from archiso's `releng` profile, for the boot loaders, firmware and live tools.
+- It swaps releng's systemd-networkd/iwd for NetworkManager and the root autologin for `live`.
+- It fills the root with `install.sh --root` before `mkarchiso` packs it.
+- It adds `image/test-packages.txt` to the profile's package list and enables
+  `bluetooth.service` and `pcscd.socket`.
+
+The build takes several GB of scratch space in `/var/tmp` and wipes it before
+and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
+
+## What it looks like next to the Mac
+
+| Mac | Here | Notes |
+|---|---|---|
+| dwmac (`~/.config/dwmac/dwmac.toml`) | dwl (main) + `src/dwl/patches` | Same keys with Super for Cmd. Same layout: master 70%, new windows at the bottom of the stack, 15px gaps, the pointer follows focus. |
+| sketchybar | dwl's own bar + `~/.local/bin/dwl-status` | 32px, Monokai at 90% over the blurred wallpaper (sketchybar's `blur_radius`), square corners. Left: only occupied workspaces, the focused one highlighted green the full height of the bar (stock dwm style). Right: VOLUME, BATTERY, DATE, TIME with the same colours (red when muted or ≤20%, yellow "+" on AC power). Volume updates the moment it changes. |
+| JankyBorders + macOS windows | dwl with scenefx | 5px borders, green on the focused window and a translucent dark one on the rest. 10px rounded corners and soft shadows on every window. |
+| Ghostty | foot | GoMono Nerd Font, the Monokai palette, orange cursor, 20/10px padding, 90% opacity (cells with their own background too, so nvim's floats and sidebars are see-through), the wallpaper blurred behind it, 10000 lines of scrollback (Shift+PgUp/PgDn, mouse wheel), Ctrl+=/−/0 zoom, Shift+Enter sends `ESC CR` like your Ghostty keybind, `COLORTERM=truecolor`. |
+| Spotlight | wmenu + `src/wmenu/patches` | Super+Space. The bar's colours, 32px tall, opening exactly over the bar with its blur. |
+| zsh + zplug | zsh + pacman plugins | The same `.zshrc`: powerlevel10k with your `.p10k.zsh`, autosuggestions, syntax highlighting, vi mode with `jk`, cursor shapes. |
+| `~/.config/nvim` | `home/.config/nvim` | Copied verbatim, plus two Linux-only tweaks (below). Plugins are pinned by `lazy-lock.json`; the Python REPL stack and LSPs are pre-installed. |
+| Polish Pro + U.S. | `pl` in `src/dwl/config.h` | The US layout with Polish letters on AltGr. |
+| desktop picture | `swaybg` in `~/.local/bin/dwl-startup` | The image is `system/usr/share/backgrounds/wayland-lazy-setup/wallpaper.jpg`, scaled to fill each monitor. It shows on empty workspaces and in the gaps, and blurred behind the bar and the terminal. To change it, replace that file and re-run `./install.sh`. |
+| natural scrolling | `src/dwl/patches/07-input.diff` + `config.h` | Touchpads scroll naturally; tap-to-click is off, as on the Mac. Mice use a flat acceleration profile; TrackPoints keep the adaptive one. |
+
+The blur is cheap: the bar and tiled windows reuse one cached blur of the
+wallpaper. Only floating windows blur live what's behind them. On a very old
+GPU, set `blur_data.num_passes` to 0 in `src/dwl/config.h` to turn blur off
+(corners and shadows stay).
+
+## Keys
+
+Super is the Mac's Cmd.
+
+| Keys | Action | From |
+|---|---|---|
+| Super+Return | terminal (foot) | dwmac |
+| Super+Q | close window | dwmac |
+| Super+J / K | focus next / previous (no wrap) | dwmac |
+| Super+H / L | master area −5% / +5% | dwmac |
+| Super+Shift+Return | move to master | dwmac |
+| Super+Shift+J / K | swap with next / previous (no wrap) | dwmac |
+| Super+Shift+H / L | move a floating window left / right 50px | dwmac |
+| Super+Shift+− / = | make a floating window narrower / wider by 50px | dwmac |
+| Super+1…0 | workspace 1…10 | dwmac |
+| Super+Shift+1…0 | send window to workspace 1…10 and follow it | dwmac |
+| Super+Space | wmenu (type `firefox`) | added: Spotlight |
+| Super+, / . | focus previous / next monitor | added |
+| Super+Shift+, / . | send window to previous / next monitor | added |
+| Super+Shift+Q | quit dwl (back to tty1) | added |
+| Volume / mute / mic-mute / brightness keys | wpctl, brightnessctl | added |
+| Print / Shift+Print | screenshot / screenshot of a selection to `~/Pictures` | added: Cmd+Shift+3/4 |
+| Ctrl+Alt+F1…F12 | switch virtual terminal | dwl default |
+| Super+left / right drag | move / resize a window (it starts floating) | dwl default |
+
+In foot: Shift+PgUp/PgDn scroll, Ctrl+= / Ctrl+− / Ctrl+0 zoom,
+Ctrl+Shift+C/V copy/paste, Ctrl+Shift+O picks a URL on screen to open.
+
+## Not carried over
+
+- **X11 programs**: there's no XWayland, so programs that only speak X11 won't start. Everything installed here is native Wayland, Firefox included.
+- **Ghostty tabs and splits**: dwl handles windows.
+- **The bar on every monitor**: sketchybar shows only on the main display. dwl draws a bar per monitor, and the status text goes on the focused one.
+- **Mac-only shell bits**: Homebrew, conda, nvm (node comes from pacman), pnpm, the Android SDK, Flutter's pub cache, pywal.
+- **nvim**: the Dart/Flutter, Swift and Quarto parts of the config are kept but nothing for them is installed (no Flutter SDK or Swift toolchain). Two portability tweaks were made, both no-ops on the Mac:
+  - `swift.lua` drops `xcrun` off macOS.
+  - `flutter.lua` opens foot instead of Ghostty off macOS.
+
+## Keeping it in sync
+
+- **nvim**: `home/.config/nvim` is a copy of the Mac's `~/.config/nvim` git repo. To pick up Mac changes, copy them over again, keeping the two tweaks above, or make the Mac config a submodule. After `:Lazy update` on the Mac, copy `lazy-lock.json` too. The next `./install.sh` restores the plugins on this machine to the new commits.
+- **dwl and wmenu**: to move to a newer upstream, change `commit` (and `tag`, for wmenu) in `src/<name>/PIN`, check the patches still apply, and re-run. The installer refuses to build if a tag no longer points at the pinned commit. dwl follows `main` rather than a release because `01-scenefx.diff` (blur, corners, shadows) needs it; it moves with Arch's `wlroots0.20` and `scenefx` packages.
+- **HiDPI screens**: `wlr-randr --output eDP-1 --scale 1.5` (or similar) for a quick try; to keep it, add a rule for that output to `monrules` in `src/dwl/config.h` and re-run `./install.sh`. foot, wmenu and the bar scale with it.
+
+## Layout
+
+```
+install.sh                  the only entry point
+packages.txt                pacman packages for the desktop
+build-packages.txt          what building dwl/wmenu needs
+src/dwl/                    PIN (upstream url, ref, commit), patches/*.diff, config.h
+src/wmenu/                  PIN (upstream url, tag, commit), patches/*.diff
+src/powerlevel10k/PIN       prompt theme, pinned (AUR-only)
+home/                       mirrors $HOME: .zprofile, .zshrc, .p10k.zsh,
+                            .config/{foot,nvim}, .local/bin/{dwl-status,dwl-startup}
+system/                     mirrors /: the wallpaper
+scripts/nvim-bootstrap.lua  headless first run of nvim (used by install.sh)
+image/build.sh              live ISO (archiso releng + install.sh --root)
+image/test-packages.txt     laptop test tools, live ISO only
+out/                        built ISOs (git-ignored)
+```
