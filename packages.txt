@@ -1,7 +1,7 @@
 # Runtime packages (pacman) for the machine or image that runs the desktop.
 # One per line; '#' starts a comment. Build-only tools: build-packages.txt.
 
-# --- Wayland: dwl's and wmenu's runtime libraries (both are built from src/).
+# --- Wayland: dwl's runtime libraries (it is built from src/).
 #     No XWayland: every program here speaks Wayland.
 wayland
 wlroots0.20
@@ -11,15 +11,16 @@ libinput
 libxkbcommon
 pixman
 fcft                # the bar's font rendering
-cairo               # wmenu
-pango               # wmenu
 fontconfig
 freetype2
 
 # --- desktop programs
 foot                # terminal (Ghostty on the Mac)
 foot-terminfo
-swaybg              # wallpaper (~/.zprofile)
+rofi                # launcher, Super+Space (~/.config/rofi)
+papirus-icon-theme  # the launcher's app icons
+swaybg              # wallpaper (~/.local/bin/wallpaper)
+imagemagick         # the launcher's colours from the wallpaper
 wl-clipboard        # wl-copy / wl-paste, nvim's clipboard
 grim                # screenshots (Print / Shift+Print)
 slurp

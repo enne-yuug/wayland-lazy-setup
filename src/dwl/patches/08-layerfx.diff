@@ -3,11 +3,12 @@ From: wayland-lazy-setup <noreply@localhost>
 Date: Mon, 7 Dec 2026 18:46:30 +0000
 Subject: [PATCH 8/8] layer effects: the launcher looks like the bar
 
-Layer surfaces above the windows (wmenu) get the cached blur of the
-background layer behind them, the same blur as the bar, so a launcher
-drawn in the bar's translucent colours over the bar looks like the bar
-itself. Those that lie along the bar's screen edge the way the bar does
-(anchored to it and both sides) also get the bar's rounded corners.
+Layer surfaces above the windows (the launcher, rofi) get the cached
+blur of the background layer behind them, the same blur as the bar, so
+a launcher drawn in the bar's translucent colours looks like the bar.
+Those that lie along the bar's screen edge the way the bar does
+(anchored to it and both sides) get the bar's corners; the rest, like a
+centred launcher, get the windows' rounded corners.
 ---
  dwl.c | 38 ++++++++++++++++++++++++++++++++++++++
  1 file changed, 38 insertions(+)
@@ -68,15 +69,15 @@ index 0aee9a5..fa9874f 100644
 +void
 +layerfx(LayerSurface *l)
 +{
-+	/* Layer surfaces above the windows (wmenu) get the bar's look: the
++	/* Layer surfaces above the windows (rofi) get the bar's look: the
 +	 * cached blur of the background layer behind them, so a translucent
-+	 * one looks like the bar, and the bar's rounded corners if they lie
-+	 * along the bar's screen edge the way the bar does */
++	 * one looks like the bar; the bar's corners if they lie along the
++	 * bar's screen edge the way the bar does, else the windows' corners */
 +	struct wlr_layer_surface_v1_state *s = &l->layer_surface->current;
 +	struct wlr_surface *surface = l->layer_surface->surface;
 +	uint32_t along = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT
 +			| (topbar ? ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP : ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM);
-+	int r = s->anchor == along ? bar_corner_radius : 0;
++	int r = s->anchor == along ? bar_corner_radius : corner_radius;
 +	struct fx_corner_radii corners = topbar ? corner_radii_new(0, 0, r, r)
 +			: corner_radii_new(r, r, 0, 0);
 +

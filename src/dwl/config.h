@@ -21,8 +21,8 @@ static const unsigned int borderpx         = 5;  /* JankyBorders width=5.0 */
 static const int gappx                     = 15; /* dwmac [gaps]: 15 everywhere */
 static const unsigned int snap             = 32; /* snap pixel */
 static const float rootcolor[]             = COLOR(0x1f201bff); /* under the wallpaper */
-static const float bordercolor[]           = COLOR(0x27282260); /* JankyBorders inactive BG1 0x60272822 */
-static const float focuscolor[]            = COLOR(0x28C840ff); /* JankyBorders active MACOS_GREEN */
+static float bordercolor[]                 = COLOR(0x27282260); /* JankyBorders inactive BG1 0x60272822 */
+static float focuscolor[]                  = COLOR(0x28C840ff); /* JankyBorders active MACOS_GREEN */
 static const float urgentcolor[]           = COLOR(0xF92672ff); /* Monokai red */
 static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You can also use glsl colors */
 
@@ -40,6 +40,12 @@ static uint32_t colors[][3]                = {
 	[SchemeNorm] = { 0xF8F8F2ff, 0x272822e6, 0 }, /* WHITE on BAR_COLOR 0xe6272822 (90%) */
 	[SchemeSel]  = { 0x272822ff, 0x28C840ff, 0 }, /* active workspace: full-height MACOS_GREEN */
 };
+/* The colours above, and the borders' (focuscolor, bordercolor), follow the
+ * wallpaper: ~/.local/bin/wallpaper writes this file, relative to
+ * $XDG_CACHE_HOME or ~/.cache, and dwl rereads it whenever it changes
+ * (patches/09-theme.diff). Lines "key #rrggbb[aa]", keys bar-bg, bar-fg,
+ * sel-bg, sel-fg, border-focus, border-normal; missing ones keep these. */
+static const char *themefile               = "wayland-lazy-setup/dwl-colors";
 
 /* rounded corners, shadows and blur, see scenefx */
 static const int corner_radius             = 10; /* macOS window corners; 0 disables them */
@@ -146,12 +152,10 @@ static const enum libinput_config_tap_button_map button_map = LIBINPUT_CONFIG_TA
 
 /* commands */
 static const char *termcmd[] = { "foot", NULL };
-/* dressed like the bar, so it opens exactly over it (with the bar's blur and
- * corners, see patches/08-layerfx.diff); -i: case-insensitive like Spotlight.
- * Colours are RRGGBBAA: -N/-n normal bg/fg, -M/-m prompt, -S/-s selection */
-static const char *menucmd[] = { "wmenu-run", "-i", "-H", "32", "-f", "GoMono Nerd Font 10",
-	"-N", "272822e6", "-n", "F8F8F2ff", "-M", "272822e6", "-m", "F8F8F2ff",
-	"-S", "28C840ff", "-s", "272822ff", NULL };
+/* rofi: app list with icons, in the bar's colours; its look is
+ * ~/.config/rofi/config.rasi, the blur and corners come from
+ * patches/08-layerfx.diff */
+static const char *menucmd[] = { "rofi", "-show", "drun", NULL };
 
 /* media keys: on the Mac the OS handles these, here we do; the bar picks up
  * volume changes on its own (pactl subscribe in dwl-status) */

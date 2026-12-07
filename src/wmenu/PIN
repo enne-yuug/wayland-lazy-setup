@@ -1,4 +1,0 @@
-# Upstream source install.sh builds from. KEY=value lines, read (not sourced) by install.sh.
-url=https://codeberg.org/adnano/wmenu
-tag=0.2.0
-commit=0a38d45abba5b04775b000a8deafb141d230687b

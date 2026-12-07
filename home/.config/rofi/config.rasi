@@ -1,0 +1,120 @@
+/*
+ * wayland-lazy-setup: the launcher (Super+Space, where Spotlight is).
+ * Layout from adi1090x's rofi launcher type-1 / style-3 (a centred box,
+ * search on top, six rows), with app icons. Colours come from the current
+ * wallpaper (~/.local/bin/wallpaper writes them), Monokai until it has.
+ * The background is translucent like the bar's; dwl blurs behind it and
+ * rounds it to match (src/dwl/patches/08-layerfx.diff).
+ */
+
+configuration {
+	modi:                "drun,run";
+	show-icons:          true;
+	icon-theme:          "Papirus-Dark";
+	drun-display-format: "{name}";
+	display-drun:        "";
+	display-run:         "";
+	case-sensitive:      false;
+	matching:            "fuzzy";
+	sort:                true;
+	sorting-method:      "fzf";
+
+	kb-row-up:        "Up,Control+k,Shift+Tab,Shift+ISO_Left_Tab";
+	kb-row-down:      "Down,Control+j";
+	kb-accept-entry:  "Control+m,Return,KP_Enter";
+	kb-remove-to-eol: "Control+Shift+e";
+}
+
+/* Fallback: Monokai, as in src/dwl/config.h (the Mac's sketchybar/colors.sh) */
+* {
+	bg:       #272822e6; /* BAR_COLOR, 90% */
+	bg-alt:   #3e3d32ff;
+	fg:       #f8f8f2ff;
+	fg-dim:   #75715eff;
+	sel:      #28c840ff; /* MACOS_GREEN, like the active workspace */
+	sel-fg:   #272822ff;
+	urgent:   #f92672ff;
+
+	font:             "GoMono Nerd Font 10";
+	background-color: transparent;
+	text-color:       @fg;
+}
+
+/* the wallpaper's colours (bg, bg-alt, fg, fg-dim, sel, sel-fg) over the
+ * ones above; rofi skips the import while the file doesn't exist */
+@import "~/.cache/wayland-lazy-setup/colors.rasi"
+
+window {
+	location:         center;
+	anchor:           center;
+	/* the same share of the screen as the old style-3 box on a 1920x1080
+	 * laptop (400x303); the list shows as many rows as fit (6 there) */
+	width:            20.8333%;
+	height:           28.0556%;
+	border-radius:    10px; /* dwl's corner_radius */
+	background-color: @bg;
+}
+
+mainbox {
+	spacing:  10px;
+	padding:  30px;
+	children: [ "inputbar", "message", "listview" ];
+}
+
+inputbar {
+	spacing:  10px;
+	children: [ "prompt", "entry" ];
+}
+entry {
+	cursor:            text;
+	placeholder:       "search...";
+	placeholder-color: @fg-dim;
+}
+
+listview {
+	columns:      1;
+	lines:        6;
+	cycle:        true;
+	dynamic:      true;
+	scrollbar:    false;
+	fixed-height: true;
+	spacing:      5px;
+}
+
+element {
+	spacing:       10px;
+	padding:       4px 8px;
+	border-radius: 6px;
+	cursor:        pointer;
+}
+/* every state, or rofi's built-in light rows show through */
+element normal.normal,
+element alternate.normal  { background-color: transparent; text-color: @fg; }
+element normal.active,
+element alternate.active  { background-color: transparent; text-color: @sel; }
+element normal.urgent,
+element alternate.urgent  { background-color: transparent; text-color: @urgent; }
+element selected.normal,
+element selected.active   { background-color: @sel; text-color: @sel-fg; }
+element selected.urgent   { background-color: @urgent; text-color: @sel-fg; }
+
+element-icon {
+	size:   20px;
+	cursor: inherit;
+}
+element-text {
+	text-color:     inherit;
+	highlight:      bold;
+	vertical-align: 0.5;
+	cursor:         inherit;
+}
+
+textbox {
+	padding:          8px;
+	border-radius:    6px;
+	background-color: @bg-alt;
+}
+error-message {
+	padding:          10px;
+	background-color: @bg;
+}
