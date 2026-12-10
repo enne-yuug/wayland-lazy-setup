@@ -7,6 +7,13 @@ typeset -U path PATH
 path=("$HOME/.local/bin" $path)
 export PATH
 
+# Qt apps (Dolphin, Super+E) take their colours, icons and fonts from
+# kdeglobals (/etc/xdg/kdeglobals, from system/; ~/.config/kdeglobals on
+# top, where ~/.local/bin/wallpaper puts the wallpaper's colours) through
+# the KDE platform theme, as on Plasma. The live image has no Qt apps, so
+# there it does nothing.
+export QT_QPA_PLATFORMTHEME=kde
+
 # No display manager: logging in on tty1 starts dwl. The live image's tty1
 # autologin lands here too. No `exec`, so if dwl can't start on a machine
 # you're left at a shell on tty1 to see why.

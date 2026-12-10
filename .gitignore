@@ -1,3 +1,7 @@
 # live ISOs: build output, kept on the USB stick, not in git
 /out/
 *.iso
+
+# GTK writes its bookmarks (Thunar's sidebar, file choosers) into
+# ~/.config/gtk-3.0, which is a link to home/.config/gtk-3.0 here
+/home/.config/gtk-3.0/bookmarks

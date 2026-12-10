@@ -152,6 +152,11 @@ static const enum libinput_config_tap_button_map button_map = LIBINPUT_CONFIG_TA
 
 /* commands */
 static const char *termcmd[] = { "foot", NULL };
+/* Super+B / Super+E (dwmac cmd-b / cmd-e): Firefox, and the file manager:
+ * Dolphin on an installed system, Thunar in the live image (image/build.sh
+ * installs it with --live, which leaves Dolphin out) */
+static const char *browsercmd[] = { "firefox", NULL };
+#define FILESCMD SHCMD("command -v dolphin >/dev/null && exec dolphin || exec thunar")
 /* rofi: app list with icons, in the bar's colours; its look is
  * ~/.config/rofi/config.rasi, the blur and corners come from
  * patches/08-layerfx.diff */
@@ -174,6 +179,9 @@ static const Key keys[] = {
 	/* ---- dwmac.toml [mode.main.binding], one for one ---- */
 	/* cmd-enter: terminal */
 	{ MODKEY,                    XKB_KEY_Return,      spawn,            {.v = termcmd} },
+	/* cmd-b / cmd-e: Firefox / file manager, a new window here */
+	{ MODKEY,                    XKB_KEY_b,           spawn,            {.v = browsercmd} },
+	{ MODKEY,                    XKB_KEY_e,           spawn,            FILESCMD },
 	/* cmd-q: close focused window */
 	{ MODKEY,                    XKB_KEY_q,           killclient,       {0} },
 	/* cmd-j / cmd-k: focus next / prev (no wrap-around) */

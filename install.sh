@@ -3,7 +3,8 @@
 # set up like the Mac. Arch Linux. Safe to re-run: finished steps are skipped.
 #
 # ./install.sh --help for usage. Steps, in order:
-#   packages    pacman: packages.txt (+ build-packages.txt where we compile)
+#   packages    pacman: packages.txt (+ build-packages.txt where we compile,
+#               + disk-packages.txt unless --live)
 #   build       dwl from pinned upstream + src/<name>/patches (+
 #               config.h); powerlevel10k (AUR-only) from a pinned commit
 #   config      home/ into the user's home, system/ into /, zsh as login
@@ -32,6 +33,7 @@ DO_PACKAGES=1
 DO_BUILD=1
 DO_CONFIG=1
 DO_USER_TOOLS=1
+LIVE=0           # 1 = a live image: leave out disk-packages.txt (Dolphin)
 
 # resolved later
 TARGET_UID='' TARGET_GID='' TARGET_HOME='' TARGET_HOME_IN='' TARGET_SHELL=''
@@ -164,6 +166,9 @@ Options:
       --no-config    skip home/, system/, login shell and NetworkManager
       --no-user-tools  skip the per-user downloads (nvim plugins, parsers and
                      LSPs, jupytext, gitstatusd)
+      --live         for a live image (image/build.sh): leave out
+                     disk-packages.txt (Dolphin and its KDE styling); the
+                     image brings Thunar from image/live-packages.txt
   -h, --help         this help
 EOF
 }
@@ -192,6 +197,7 @@ parse_args() {
 		--no-build) DO_BUILD=0 ;;
 		--no-config) DO_CONFIG=0 ;;
 		--no-user-tools) DO_USER_TOOLS=0 ;;
+		--live) LIVE=1 ;;
 		-h | --help)
 			usage
 			exit 0
@@ -280,6 +286,12 @@ install_packages() {
 	build_pkgs=()
 	while IFS= read -r p; do pkgs+=("$p"); done < <(read_list "$REPO/packages.txt")
 	while IFS= read -r p; do build_pkgs+=("$p"); done < <(read_list "$REPO/build-packages.txt")
+	# installed systems only: Dolphin + its styling (a live image has Thunar)
+	if ((LIVE)); then
+		info "live image: leaving out disk-packages.txt"
+	else
+		while IFS= read -r p; do pkgs+=("$p"); done < <(read_list "$REPO/disk-packages.txt")
+	fi
 	local -a noconfirm=()
 	((YES)) && noconfirm=(--noconfirm)
 
@@ -575,7 +587,8 @@ main() {
 	step "Done"
 	if [[ -z $ROOT ]]; then
 		info "Log in on tty1 and dwl starts by itself."
-		info "Super+Return terminal, Super+Space rofi, Super+Shift+Q leaves dwl."
+		info "Super+Return terminal, Super+Space rofi, Super+B Firefox, Super+E files,"
+		info "Super+Shift+Q leaves dwl."
 	fi
 }
 

@@ -1,0 +1,12 @@
+# The live image's desktop extras, on top of packages.txt (image only, like
+# test-packages.txt; an installed system gets Dolphin from disk-packages.txt
+# instead). image/build.sh checks every name with pacman first. One per
+# line; '#' starts a comment.
+
+# --- file manager, Super+E: Thunar, tabs + split view (F3); light, GTK3,
+#     coloured by ~/.config/gtk-3.0/gtk.css, which ~/.local/bin/wallpaper
+#     fills with the wallpaper's colours
+thunar
+gvfs                # trash, and mounting USB sticks and SD cards from the sidebar
+udisks2
+tumbler             # thumbnails

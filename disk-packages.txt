@@ -1,0 +1,15 @@
+# Installed systems only: install.sh leaves these out with --live, which
+# image/build.sh passes, so the live image carries Thunar instead
+# (image/live-packages.txt). One per line; '#' starts a comment.
+
+# --- file manager, Super+E: Dolphin, tabs + split view (F3)
+dolphin
+ffmpegthumbs        # video thumbnails
+udisks2             # mount USB sticks and SD cards from the sidebar
+qt6-wayland         # Qt's Wayland backend: there's no XWayland to fall back on
+
+# --- its styling outside Plasma: /etc/xdg/kdeglobals (system/), read through
+#     QT_QPA_PLATFORMTHEME=kde (~/.zprofile); ~/.local/bin/wallpaper writes
+#     the wallpaper's colours over it
+plasma-integration  # the KDE platform theme: colours, icons, fonts from kdeglobals
+breeze              # the Qt widget style

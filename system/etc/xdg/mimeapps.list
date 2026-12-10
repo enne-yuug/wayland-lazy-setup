@@ -1,0 +1,9 @@
+# Default apps (XDG: /etc/xdg/mimeapps.list, under ~/.config/mimeapps.list).
+# Folders: Dolphin where it's installed, else Thunar (the live image); the
+# first installed entry wins. Firefox's "Show in Folder" uses this too.
+[Default Applications]
+inode/directory=org.kde.dolphin.desktop;thunar.desktop;
+x-scheme-handler/http=firefox.desktop
+x-scheme-handler/https=firefox.desktop
+text/html=firefox.desktop
+application/xhtml+xml=firefox.desktop
