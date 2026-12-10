@@ -74,9 +74,8 @@ Use the same interface as x11-lazy-setup:
 
 ## Not done yet (no home for these at the moment)
 
-- Hardware test scripts (keys, backlight, battery, suspend, disks, RAM, thermals, audio, webcam), plus a short Wayland check (e.g. `glmark2-es2-wayland` and video playback) so listings can say "tested on X11 and Wayland".
 - Legacy BIOS boot for Libreboot units (SeaBIOS/GRUB payload, not UEFI). releng's ISO already boots BIOS via syslinux.
-- Shipping test logs off the live system (e.g. scp to the bench PC, named by serial number).
+- Shipping test logs off the live system (e.g. scp to the bench PC, named by serial number). For now `image/presale-test` only prints its results; they're copied onto the paper report by hand (decided 9 Dec 2026).
 
 ## Decisions (wayland session, 2026-12-07)
 
@@ -101,7 +100,8 @@ The x11 session took one long conversation, mostly spent working things out. Eve
 - **Launcher key:** Super+Space (where Spotlight is).
 - **Shell:** zsh, ported from the Mac. Use pacman packages instead of zplug, copy `~/.p10k.zsh`, and drop the Mac-only parts.
 - **nvim extras:** the Python REPL stack and pre-installed LSPs. Not the Dart/Flutter, Quarto or Swift toolchains.
-- **Programs:** foot and Firefox are the only programs. The launcher only needs to start Firefox.
+- **Programs:** foot, Firefox and a file manager. The file manager is Thunar on the live ISO and Dolphin on disk installs, both coloured from the wallpaper (added 9 Dec 2026). Super+B opens Firefox and Super+E the file manager, the same keys as Cmd+B / Cmd+E in dwmac.
+- **Laptop tests:** `image/presale-test` runs the Laptop Test Guide v3 checks a script can do on the live ISO. The same file is in x11-lazy-setup. Numbers follow the Laptop Test Report (A1–A14, B1–B14, 1.1–15.7).
 - **The config MUST match my Mac's `~/.config`.** The nvim config is the most important part.
 - **Bar look:** like sketchybar, but **no pill shapes**. I asked for the stock dwm look instead: the selected tag is a highlight rectangle the full height of the bar. Only occupied tags (plus the current one) are shown; I didn't object to that.
 - **No separate image repo**; ISOs live on the USB stick, out of git.

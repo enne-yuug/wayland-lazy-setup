@@ -41,6 +41,7 @@ this repo.
     --root DIR     install into a target root instead (see below); needs --user
     --user NAME    whose home to set up (default: you)
     --copy         copy configs instead of symlinking
+    --live         for the live ISO: leave out disk-packages.txt (Dolphin)
     --no-packages / --no-build / --no-config / --no-user-tools
                    skip a step
 ```
@@ -97,11 +98,39 @@ add a line there and rebuild; `build.sh` checks every name with `pacman -Si`
 before it starts. For the GPU there is `eglinfo -B` and `glmark2-es2-wayland`
 (`glxinfo` needs X, which isn't here); for keys, `wev`.
 
+`presale-test` (in `/usr/local/bin` on the ISO only) runs the checks from the
+Laptop Test Guide that a script can do, using the same numbers as the Laptop
+Test Report:
+
+```sh
+presale-test              # everything, in order (about an hour with the 10 min load)
+presale-test 5 7.3 B4     # just these sections / items
+presale-test --quick      # skip the long waits (idle, 10 min load, glmark2)
+presale-test summary      # print the results again
+presale-test --list       # what can be run
+```
+
+It reads what it can on its own: dmidecode, the EDID, battery sysfs, SMART,
+sensors, the key and pointer events (straight from evdev, so Fn keys the
+desktop never sees still show up), the mic level, USB and video hot-plug, and
+sleep counts. For the rest it sets things up, tells you what to do (plug this
+in, look at that) and asks y/n. At the end it prints A1–A14, B1–B14 and every
+numbered row with ✓, ✗ plus a short note, N/A or "by hand", in report order,
+for you to copy onto the paper report. Lines marked INTERNAL (Lane A, wipe
+commands) stay off it. Results are kept in `/tmp/presale-test` (RAM) only, so
+re-running one section keeps the others; nothing is written to a disk, and the
+wipe in 10.4 is printed, never run. The same file is in both lazy-setup repos.
+
+Super+E opens Thunar on the ISO (`image/live-packages.txt`). Installs on disk get
+Dolphin instead (`disk-packages.txt`); `build.sh` passes `--live` so the ISO stays
+small and has no KDE libraries.
+
 How it's built:
 - It starts from archiso's `releng` profile, for the boot loaders, firmware and live tools.
 - It swaps releng's systemd-networkd/iwd for NetworkManager and the root autologin for `live`.
-- It fills the root with `install.sh --root` before `mkarchiso` packs it.
-- It adds `image/test-packages.txt` to the profile's package list and enables
+- It fills the root with `install.sh --root --live` and installs `image/presale-test`
+  before `mkarchiso` packs it.
+- It adds `image/test-packages.txt` and `image/live-packages.txt` to the profile's package list and enables
   `bluetooth.service` and `pcscd.socket`.
 
 The build takes several GB of scratch space in `/var/tmp` and wipes it before
@@ -115,6 +144,8 @@ and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
 | sketchybar | dwl's own bar + `~/.local/bin/dwl-status` | 32px, Monokai at 90% over the blurred wallpaper (sketchybar's `blur_radius`), square corners. Left: only occupied workspaces, the focused one highlighted green the full height of the bar (stock dwm style). Right: VOLUME, BATTERY, DATE, TIME with the same colours (red when muted or ≤20%, yellow "+" on AC power). Volume updates the moment it changes. |
 | JankyBorders + macOS windows | dwl with scenefx | 5px borders, green on the focused window and a translucent dark one on the rest. 10px rounded corners and soft shadows on every window. |
 | Ghostty | foot | GoMono Nerd Font, the Monokai palette on the bar's background colour (from the wallpaper, so they match), orange cursor, 20/10px padding, 90% opacity (cells with their own background too, so nvim's floats and sidebars are see-through), the wallpaper blurred behind it, 10000 lines of scrollback (Shift+PgUp/PgDn, mouse wheel), Ctrl+=/−/0 zoom, Shift+Enter sends `ESC CR` like your Ghostty keybind, `COLORTERM=truecolor`. |
+| Firefox | Firefox | Super+B opens a new window on this workspace, like Cmd+B in dwmac. Links and "show in folder" go to Firefox and the file manager (`system/etc/xdg/mimeapps.list`). |
+| Finder | Dolphin (installed) / Thunar (live ISO) | Super+E, like Cmd+E in dwmac. Tabs and split view (Dolphin F3, Thunar F3 too). Both follow the wallpaper's colours (see Wallpaper), Thunar translucent with blur like foot. |
 | Spotlight | rofi (`~/.config/rofi/config.rasi`) | Super+Space. A centred box with app icons (Papirus-Dark), fuzzy search, coloured from the current wallpaper (Monokai until then), 90% opaque with the wallpaper blurred behind it and 10px corners. Layout from adi1090x's type-1/style-3, sized as a share of the screen (20.8% × 28.1%: 400×303 at 1080p). |
 | zsh + zplug | zsh + pacman plugins | The same `.zshrc`: powerlevel10k with your `.p10k.zsh`, autosuggestions, syntax highlighting, vi mode with `jk`, cursor shapes. |
 | `~/.config/nvim` | `home/.config/nvim` | Copied verbatim, plus two Linux-only tweaks (below). Plugins are pinned by `lazy-lock.json`; the Python REPL stack and LSPs are pre-installed. |
@@ -134,6 +165,8 @@ Super is the Mac's Cmd.
 | Keys | Action | From |
 |---|---|---|
 | Super+Return | terminal (foot) | dwmac |
+| Super+B | new Firefox window | dwmac (Cmd+B) |
+| Super+E | file manager: Dolphin, or Thunar on the live ISO | dwmac (Cmd+E opens Finder) |
 | Super+Q | close window | dwmac |
 | Super+J / K | focus next / previous (no wrap) | dwmac |
 | Super+H / L | master area −5% / +5% | dwmac |
@@ -180,6 +213,15 @@ of the Mac's green: the selected workspace, the focused window's border and the
 launcher's selected row. `wallpaper --colors` redoes the colours. The status
 colours (red when muted or low, yellow on AC) stay as they are.
 
+The file managers follow too. `wallpaper` writes `gtk.css` there as well, which
+`~/.config/gtk-3.0/gtk.css` imports, so Thunar gets the same background (90%
+opaque, blurred behind like foot), text and accent. New Thunar windows get the
+new colours; open ones keep theirs until reopened (GTK 3 doesn't reload CSS).
+When Dolphin is installed (`kwriteconfig6` exists), it also writes the colours
+into `~/.config/kdeglobals` and tells running KDE apps, so open Dolphin windows
+recolour at once. Until then Dolphin uses the Monokai defaults in
+`/etc/xdg/kdeglobals`.
+
 ## Keeping it in sync
 
 - **nvim**: `home/.config/nvim` is a copy of the Mac's `~/.config/nvim` git repo. To pick up Mac changes, copy them over again, keeping the two tweaks above, or make the Mac config a submodule. After `:Lazy update` on the Mac, copy `lazy-lock.json` too. The next `./install.sh` restores the plugins on this machine to the new commits.
@@ -191,14 +233,19 @@ colours (red when muted or low, yellow on AC) stay as they are.
 ```
 install.sh                  the only entry point
 packages.txt                pacman packages for the desktop
+disk-packages.txt           Dolphin and its KDE styling (not on the live ISO)
 build-packages.txt          what building dwl needs
 src/dwl/                    PIN (upstream url, ref, commit), patches/*.diff, config.h
 src/powerlevel10k/PIN       prompt theme, pinned (AUR-only)
 home/                       mirrors $HOME: .zprofile, .zshrc, .p10k.zsh,
-                            .config/{foot,nvim,rofi}, .local/bin/{dwl-status,dwl-startup,wallpaper}
-system/                     mirrors /: the wallpaper
+                            .config/{foot,nvim,rofi,gtk-3.0,gtk-4.0},
+                            .local/bin/{dwl-status,dwl-startup,wallpaper}
+system/                     mirrors /: the wallpapers, etc/xdg/kdeglobals
+                            (Dolphin's default colours), mimeapps.list
 scripts/nvim-bootstrap.lua  headless first run of nvim (used by install.sh)
 image/build.sh              live ISO (archiso releng + install.sh --root)
 image/test-packages.txt     laptop test tools, live ISO only
+image/live-packages.txt     Thunar, live ISO only
+image/presale-test          the laptop test script, live ISO only
 out/                        built ISOs (git-ignored)
 ```

@@ -1,0 +1,2216 @@
+#!/usr/bin/env python3
+"""presale-test: the Laptop Test Guide (v3) checks that a script can do.
+
+Runs on the live image (x11-lazy-setup or wayland-lazy-setup, identical file
+in both) as user "live"; root-only steps go through `sudo -n`. It measures
+what it can, sets up and times what needs a person (plug this in, look at
+that) and asks y/n, then prints a summary in the Laptop Test Report's order
+(A, B, 1-15) to copy onto the paper report. Nothing is written to any disk:
+results are kept in /tmp/presale-test (RAM) only so that `presale-test
+summary` can reprint them and re-running one section keeps the others.
+
+  presale-test                 everything, in the order the Guide works
+  presale-test 5 7.3 B4        chosen sections / items (A, B, 1-15)
+  presale-test summary         print the results so far again
+  presale-test --list          what can be run
+  presale-test --quick         skip the long waits (idle 5 min, 10 min
+                               load, glmark2, cool-down)
+  presale-test --reset         forget this boot's results
+
+Marks: ✓ passed, ✗ fault (with a note for the Notes column), N/A not
+fitted (found automatically), "by hand" = the Guide's own steps. Lines marked
+INTERNAL never go on the report (Lane A/B, wipe commands, ...).
+"""
+
+import argparse
+import array
+import json
+import math
+import os
+import queue
+import re
+import select
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import termios
+import threading
+import time
+import tty
+import wave
+from datetime import date, datetime
+
+STATE_DIR = "/tmp/presale-test"
+STATE = os.path.join(STATE_DIR, "results.json")
+WAYLAND = bool(os.environ.get("WAYLAND_DISPLAY"))
+QUICK = False
+
+# ------------------------------------------------------------ the report
+
+DETAILS = [  # A: Laptop details
+    ("A1", "Make and model"), ("A2", "Machine type"), ("A3", "Serial number"),
+    ("A4", "Processor"), ("A5", "Memory (RAM)"), ("A6", "Storage"),
+    ("A7", "Screen"), ("A8", "Graphics"), ("A9", "Wi-Fi / Bluetooth card"),
+    ("A10", "Keyboard layout"), ("A11", "Operating system"),
+    ("A12", "Firmware version"), ("A13", "Charger included"),
+    ("A14", "Date tested"),
+]
+MEASUREMENTS = [  # B: Measurements (label, unit printed on the report)
+    ("B1", "Battery health", "% of new"), ("B2", "Battery charge cycles", "cycles"),
+    ("B3", "Second battery health (if fitted)", "% of new"),
+    ("B4", "Battery runtime, light use (est.)", "hours"),
+    ("B5", "Drive power-on hours", "hours"), ("B6", "Drive life used", "%"),
+    ("B7", "Drive read speed", "MB/s"), ("B8", "Memory test: passes / errors", ""),
+    ("B9", "CPU temperature at idle", "°C"),
+    ("B10", "CPU peak temp, 10 min full load", "°C"),
+    ("B11", "CPU clock speed held under load", "GHz"),
+    ("B12", "Graphics score (glmark2)", "score"),
+    ("B13", "Wi-Fi download / upload", "Mbit/s"), ("B14", "Ethernet link speed", "Mbit/s"),
+]
+SECTIONS = [  # numbered rows, word for word as on the report
+    ("1", "Exterior and build", [
+        "Model and serial number on the bottom label match this report",
+        "No cracks in the lid, base, hinge covers or screw posts",
+        "All screws and rubber feet present",
+        "Hinges firm; screen holds at any angle without creaking",
+        "No signs of liquid damage",
+        "Battery not swollen; palm rest and touchpad sit flat",
+        "Ports and charging socket undamaged and secure",
+        "Charger (if included) is the right wattage; cable undamaged"]),
+    ("2", "Start-up and firmware settings", [
+        "Starts with no error codes or warning beeps",
+        "No BIOS, power-on or hard drive passwords set",
+        "Manufacturer firmware and EC updated to the latest release",
+        "Clock keeps time with all power removed (CMOS battery good)",
+        "No anti-theft tracking active (Computrace / Absolute)",
+        "No remote management set up (Intel AMT)",
+        "All built-in hardware enabled in the firmware settings"]),
+    ("3", "Processor and memory", [
+        "Processor, memory and storage match the details above",
+        "Full amount of memory detected",
+        "Memory test completed with no errors"]),
+    ("4", "Battery and charging", [
+        "Battery recognised",
+        "Charges from the mains charger; charge light works",
+        "Runs on battery without shutting down",
+        "Charging stays steady when the plug is moved",
+        "Charges over USB-C (if fitted)",
+        "No charge limit left set; charges to 100%"]),
+    ("5", "Screen and graphics", [
+        "No dead or stuck pixels",
+        "No lines, bright spots or patches",
+        "Backlight even; only minor bleed on a black screen",
+        "Brightness adjusts from minimum to maximum without flicker",
+        "No flicker or blackout when the lid is moved",
+        "Touchscreen responds across the whole screen (if fitted)",
+        "Graphics acceleration works; graphics stress test passed"]),
+    ("6", "Keyboard and pointing", [
+        "Every key types correctly; no sticky or repeating keys",
+        "Function keys work (volume, mute, brightness and others)",
+        "Status lights work (power, charge, Caps Lock, mute)",
+        "Keyboard backlight lights evenly at every level (if fitted)",
+        "Touchpad: smooth pointer, scrolling and both buttons",
+        "TrackPoint and its three buttons; no drift (if fitted)"]),
+    ("7", "Sound and camera", [
+        "Left and right speakers clear at high volume",
+        "Headphone jack plays on both sides",
+        "Built-in microphone records clearly",
+        "Microphone mute key works",
+        "Webcam gives a clear, focused picture",
+        "Camera light and privacy shutter work (if fitted)"]),
+    ("8", "Wireless and network", [
+        "Wi-Fi connects and loads web pages",
+        "Bluetooth finds nearby devices",
+        "Ethernet port connects at full speed (if fitted)",
+        "Mobile broadband card detected (if fitted)"]),
+    ("9", "Ports and extras", [
+        "Every USB-A port detects a device",
+        "USB-C / Thunderbolt: data, charging and video (if fitted)",
+        "HDMI output (if fitted)",
+        "DisplayPort / Mini DisplayPort output (if fitted)",
+        "VGA output (if fitted)",
+        "Sound through an external display",
+        "SD card reader (if fitted)",
+        "Fingerprint reader (if fitted)",
+        "Smart card reader (if fitted)",
+        "Optical drive reads a disc (if fitted)",
+        "Docking connector (if fitted)"]),
+    ("10", "Storage", [
+        "Drive health check (SMART) passed",
+        "Drive self-test passed",
+        "Read speed normal for the drive type",
+        "Previous data securely erased before setup"]),
+    ("11", "Cooling and stability", [
+        "10 minutes at full processor load with no errors or crashes",
+        "Fan speeds up and down smoothly; no grinding or rattle",
+        "Holds its clock speed under load (no heavy throttling)",
+        "Stays stable at full load on battery power"]),
+    ("12", "Sleep and lid", [
+        "Sleeps and wakes; everything works after waking",
+        "Closing and opening the lid sleeps and wakes it"]),
+    ("13", "Operating system (if one is supplied)", [
+        "Operating system installed and starts without a USB stick",
+        "Windows activated",
+        "Starts at the first-time setup screen; no previous accounts",
+        "Not enrolled in company device management (Autopilot / Intune)",
+        "Secure Boot and TPM 2.0 turned on",
+        "Drivers and updates installed; no device errors",
+        "Fingerprint or face sign-in works (if fitted)"]),
+    ("14", "Cleaning and servicing", [
+        "Cleaned: keyboard, palm rest, lid and screen",
+        "Vents and fan cleared of dust",
+        "Thermal paste renewed",
+        "Old asset tags and sticker residue removed"]),
+    ("15", "Libreboot firmware (if applicable: Libreboot laptops only)", [
+        "Libreboot installed in place of the factory BIOS (version in notes)",
+        "Every test on this report was run with Libreboot installed",
+        "Boot menu starts both the internal drive and a USB stick",
+        "Charging, fan, brightness, volume and Fn keys all work",
+        "Sleep and wake tested twice under Libreboot",
+        "Wi-Fi card runs without proprietary firmware (ath9k)",
+        "Copy of the original factory firmware included"]),
+]
+TITLES = {f"{s}.{i + 1}": t for s, _, rows in SECTIONS for i, t in enumerate(rows)}
+
+# ------------------------------------------------------------ state
+
+S = {"marks": {}, "details": {}, "measures": {}, "internal": []}
+
+
+def load():
+    global S
+    try:
+        with open(STATE) as f:
+            S = json.load(f)
+    except (OSError, ValueError):
+        pass
+
+
+def save():
+    os.makedirs(STATE_DIR, exist_ok=True)
+    tmp = STATE + ".new"
+    with open(tmp, "w") as f:
+        json.dump(S, f, indent=1)
+    os.replace(tmp, STATE)
+
+
+# ------------------------------------------------------------ output
+
+TTY = sys.stdout.isatty()
+
+
+def c(code, s):
+    return f"\033[{code}m{s}\033[0m" if TTY else s
+
+
+def head(text):
+    print("\n" + c("1;34", f"== {text} =="))
+
+
+def say(text=""):
+    print(text, flush=True)
+
+
+def info(text):
+    print(c("2", "   " + text), flush=True)
+
+
+def internal(text):
+    print(c("35", "   INTERNAL: " + text), flush=True)
+    if text not in S["internal"]:
+        S["internal"].append(text)
+        save()
+
+
+SYMBOL = {"pass": c("1;32", "✓"), "fail": c("1;31", "✗"), "na": c("33", "N/A"),
+          "hand": c("2", "by hand")}
+
+
+def pad(s, width):
+    """s padded to width visible characters (colour codes don't count)."""
+    return s + " " * max(0, width - len(re.sub(r"\033\[[\d;]*m", "", s)))
+
+
+def mark(item, result, note=""):
+    """Record a row: result is pass, fail, na or hand."""
+    S["marks"][item] = {"r": result, "note": note}
+    save()
+    print(f"   {item:<5} {pad(SYMBOL[result], 8)} {TITLES[item]}" + (f"  — {note}" if note else ""),
+          flush=True)
+
+
+def detail(key, value):
+    S["details"][key] = value
+    save()
+    label = dict(DETAILS)[key]
+    print(f"   {key:<4} {label:<24} {value}", flush=True)
+
+
+def measure(key, value):
+    S["measures"][key] = value
+    save()
+    label, unit = {k: (lbl, u) for k, lbl, u in MEASUREMENTS}[key]
+    print(f"   {key:<4} {label:<36} {value} {unit}".rstrip(), flush=True)
+
+
+# ------------------------------------------------------------ input
+
+def ask(question, default=None):
+    """y/n question: True, False; Enter takes the default (None = must answer)."""
+    hint = {True: "[Y/n]", False: "[y/N]", None: "[y/n]"}[default]
+    while True:
+        try:
+            a = input(c("1;33", f"   ? {question} {hint} ")).strip().lower()
+        except EOFError:
+            return default
+        if not a and default is not None:
+            return default
+        if a in ("y", "yes"):
+            return True
+        if a in ("n", "no"):
+            return False
+
+
+def ask_mark(item, question, fail_note):
+    """Ask y/n; y = ✓, n = ✗ with a note (typed, or fail_note)."""
+    if ask(question):
+        mark(item, "pass")
+        return True
+    note = input(c("1;33", f"   note for {item} [{fail_note}]: ")).strip() or fail_note
+    mark(item, "fail", note)
+    return False
+
+
+def wait_enter(msg):
+    try:
+        input(c("1;33", f"   > {msg} (Enter) "))
+    except EOFError:
+        pass
+
+
+def enter_pressed(timeout):
+    """True if Enter was pressed within timeout seconds (stdin line)."""
+    r, _, _ = select.select([sys.stdin], [], [], timeout)
+    if r:
+        sys.stdin.readline()
+        return True
+    return False
+
+
+# ------------------------------------------------------------ system
+
+def have(tool):
+    return shutil.which(tool) is not None
+
+
+def run(cmd, root=False, timeout=60, check_tool=True):
+    """(returncode, stdout+stderr) of cmd (a list); 127 if the tool is missing."""
+    if root and os.geteuid() != 0:
+        cmd = ["sudo", "-n"] + cmd
+    tool = cmd[2] if cmd[0] == "sudo" else cmd[0]
+    if check_tool and not have(tool):
+        return 127, f"{tool}: not installed"
+    try:
+        p = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, errors="replace", timeout=timeout)
+        return p.returncode, p.stdout
+    except subprocess.TimeoutExpired as e:
+        out = e.stdout or ""
+        return 124, out if isinstance(out, str) else out.decode(errors="replace")
+
+
+def out(cmd, root=False, timeout=60):
+    return run(cmd, root, timeout)[1].strip()
+
+
+def interactive(cmd, root=False):
+    """Run cmd on this terminal (nmtui, fprintd-enroll, ...); its return code."""
+    if root and os.geteuid() != 0:
+        cmd = ["sudo", "-n"] + cmd
+    try:
+        return subprocess.call(cmd)
+    except FileNotFoundError:
+        return 127
+
+
+def background(cmd):
+    """Start a GUI program (mpv, pavucontrol) without waiting."""
+    try:
+        return subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except FileNotFoundError:
+        return None
+
+
+def read(path, default=None):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def write_root(path, value):
+    return run(["sh", "-c", f"echo {value} > {path}"], root=True)[0] == 0
+
+
+def dmi(key):
+    v = out(["dmidecode", "-s", key], root=True)
+    return "" if v.startswith(("sudo", "dmidecode:")) or "Not Specified" in v else v
+
+
+def vendor():
+    return (read("/sys/class/dmi/id/sys_vendor", "") or "").strip()
+
+
+def is_libreboot():
+    return "coreboot" in (read("/sys/class/dmi/id/bios_vendor", "") or "").lower()
+
+
+def lspci_blocks():
+    """lspci -k as a list of (header line, {key: value}) blocks."""
+    blocks = []
+    for line in out(["lspci", "-k"]).splitlines():
+        if line and not line[0].isspace():
+            blocks.append((line, {}))
+        elif blocks and ":" in line:
+            k, v = line.strip().split(":", 1)
+            blocks[-1][1][k.strip()] = v.strip()
+    return blocks
+
+
+# ------------------------------------------------------------ power
+
+PS = "/sys/class/power_supply"
+
+
+def batteries():
+    return sorted(n for n in os.listdir(PS) if read(f"{PS}/{n}/type") == "Battery"
+                  and read(f"{PS}/{n}/scope", "") != "Device") if os.path.isdir(PS) else []
+
+
+def ac_online():
+    """True/False, or None if there is no mains or USB supply to ask."""
+    seen = False
+    for n in os.listdir(PS) if os.path.isdir(PS) else []:
+        if read(f"{PS}/{n}/type", "") in ("Mains", "USB", "USB_C", "USB_PD"):
+            seen = True
+            if read(f"{PS}/{n}/online") == "1":
+                return True
+    return False if seen else None
+
+
+def bat_health(b):
+    """(health %, cycles or None, status) of battery b."""
+    p = f"{PS}/{b}"
+    full = read(f"{p}/energy_full") or read(f"{p}/charge_full")
+    design = read(f"{p}/energy_full_design") or read(f"{p}/charge_full_design")
+    health = round(100 * int(full) / int(design)) if full and design and int(design) else None
+    cycles = read(f"{p}/cycle_count")
+    cycles = int(cycles) if cycles and cycles.isdigit() and int(cycles) > 0 else None
+    return health, cycles, read(f"{p}/status", "?")
+
+
+def bat_runtime_hours():
+    """Hours left on battery at the present draw, summed over batteries."""
+    now = draw = 0.0
+    for b in batteries():
+        p = f"{PS}/{b}"
+        if read(f"{p}/energy_now") and read(f"{p}/power_now"):
+            now += int(read(f"{p}/energy_now"))
+            draw += int(read(f"{p}/power_now"))
+        elif read(f"{p}/charge_now") and read(f"{p}/current_now"):
+            now += int(read(f"{p}/charge_now"))
+            draw += int(read(f"{p}/current_now"))
+    return now / draw if draw > 0 else None
+
+
+def wait_for(cond, seconds, msg=None):
+    """Poll cond() every 0.5 s for up to seconds; Enter gives up early."""
+    if msg:
+        say(c("1;33", f"   > {msg} (waiting up to {seconds} s; Enter to give up)"))
+    end = time.time() + seconds
+    while time.time() < end:
+        if cond():
+            return True
+        if enter_pressed(0.5):
+            return bool(cond())
+    return bool(cond())
+
+
+# ------------------------------------------------------------ screen
+
+def backlight():
+    d = "/sys/class/backlight"
+    names = sorted(os.listdir(d)) if os.path.isdir(d) else []
+    # prefer the firmware/platform interface over a raw one, like brightnessctl
+    for kind in ("firmware", "platform", "raw"):
+        for n in names:
+            if read(f"{d}/{n}/type") == kind:
+                return f"{d}/{n}"
+    return f"{d}/{names[0]}" if names else None
+
+
+def brightness_pct():
+    b = backlight()
+    if not b:
+        return None
+    cur, mx = read(f"{b}/actual_brightness") or read(f"{b}/brightness"), read(f"{b}/max_brightness")
+    return round(100 * int(cur) / int(mx)) if cur and mx and int(mx) else None
+
+
+def set_brightness(pct):
+    run(["brightnessctl", "-q", "set", f"{pct}%"])
+
+
+def connectors():
+    """{drm connector name (eDP-1, HDMI-A-1, ...): status} from /sys/class/drm."""
+    found = {}
+    d = "/sys/class/drm"
+    for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        m = re.match(r"card\d+-(.+)", n)
+        if m and os.path.exists(f"{d}/{n}/status"):
+            found[m.group(1)] = (read(f"{d}/{n}/status"), f"{d}/{n}")
+    return found
+
+
+def internal_panel():
+    for name, (_, path) in connectors().items():
+        if name.startswith(("eDP", "LVDS", "DSI")):
+            return name, path
+    return None, None
+
+
+def edid_info(path):
+    """(diagonal inches, [text strings]) from a connector's EDID."""
+    try:
+        with open(f"{path}/edid", "rb") as f:
+            e = f.read()
+    except OSError:
+        return None, []
+    if len(e) < 128:
+        return None, []
+    inches = round(math.hypot(e[21], e[22]) / 2.54, 1) if e[21] and e[22] else None
+    texts = []
+    for off in (54, 72, 90, 108):
+        blk = e[off:off + 18]
+        if blk[0:3] == b"\0\0\0" and blk[3] in (0xFC, 0xFE):
+            t = blk[5:18].split(b"\n")[0].decode("ascii", "replace").strip()
+            if t:
+                texts.append(t)
+    return inches, texts
+
+
+def mpv_fullscreen(images, keys_note):
+    """Show images full screen; Space/click/Enter = next, q = quit."""
+    conf = os.path.join(STATE_DIR, "mpv-input.conf")
+    with open(conf, "w") as f:
+        f.write("SPACE playlist-next force\nMBTN_LEFT playlist-next force\n"
+                "ENTER playlist-next force\nq quit\nESC quit\n")
+    say(c("1;33", f"   > {keys_note}"))
+    subprocess.call(["mpv", "--really-quiet", "--fs", "--no-osc", "--osd-level=0",
+                     "--image-display-duration=inf", f"--input-conf={conf}",
+                     "--loop-playlist=no"] + images)
+
+
+def colour_images(names):
+    rgb = {"red": (255, 0, 0), "green": (0, 255, 0), "blue": (0, 0, 255),
+           "white": (255, 255, 255), "grey": (128, 128, 128), "black": (0, 0, 0)}
+    paths = []
+    for i, n in enumerate(names):
+        p = os.path.join(STATE_DIR, f"{i + 1}{n}.ppm")
+        with open(p, "wb") as f:
+            f.write(b"P6 16 16 255\n" + bytes(rgb[n]) * 256)
+        paths.append(p)
+    return paths
+
+
+# ------------------------------------------------------------ input devices
+
+EV_KEY, EV_REL, EV_SW = 1, 2, 5
+KEYNAMES = {
+    1: "Esc", 12: "-", 13: "=", 14: "Backspace", 15: "Tab", 26: "[", 27: "]", 28: "Enter",
+    29: "LeftCtrl", 39: ";", 40: "'", 41: "`", 42: "LeftShift", 43: "\\ (#)", 51: ",",
+    52: ".", 53: "/", 54: "RightShift", 55: "KP*", 56: "LeftAlt", 57: "Space",
+    58: "CapsLock", 69: "NumLock", 70: "ScrollLock", 86: "\\ (left of Z)", 87: "F11", 88: "F12",
+    96: "KPEnter", 97: "RightCtrl", 98: "KP/", 99: "PrtSc", 100: "AltGr", 102: "Home",
+    103: "Up", 104: "PgUp", 105: "Left", 106: "Right", 107: "End", 108: "Down",
+    109: "PgDn", 110: "Insert", 111: "Delete", 113: "Mute", 114: "VolumeDown",
+    115: "VolumeUp", 116: "Power", 119: "Pause", 125: "Super", 126: "RightSuper",
+    127: "Menu", 140: "Calc", 142: "Sleep", 143: "WakeUp", 148: "Prog1", 149: "Prog2",
+    152: "ScreenLock", 155: "Mail", 156: "Bookmarks", 163: "NextSong", 164: "PlayPause",
+    165: "PreviousSong", 166: "StopCD", 171: "Config", 172: "HomePage", 190: "F20 (mic mute)",
+    202: "Prog3", 203: "Prog4", 205: "Suspend", 210: "Print", 212: "Camera", 217: "Search",
+    224: "BrightnessDown", 225: "BrightnessUp", 227: "SwitchVideoMode (display)",
+    228: "KbdLightToggle", 229: "KbdLightDown", 230: "KbdLightUp", 236: "Battery",
+    237: "Bluetooth", 238: "WLAN", 240: "Unknown", 247: "RFKill", 248: "MicMute",
+    272: "LeftButton", 273: "RightButton", 274: "MiddleButton", 364: "Favorites",
+    372: "Zoom", 374: "Keyboard", 444: "NotificationCenter", 445: "PickupPhone",
+    446: "HangupPhone", 464: "Fn", 634: "SelectiveScreenshot",
+}
+for _i, _k in enumerate("1234567890"):
+    KEYNAMES[2 + _i] = _k
+for _row, _start in (("QWERTYUIOP", 16), ("ASDFGHJKL", 30), ("ZXCVBNM", 44)):
+    for _i, _k in enumerate(_row):
+        KEYNAMES[_start + _i] = _k
+for _i in range(10):
+    KEYNAMES[59 + _i] = f"F{_i + 1}"
+for _i in range(12):
+    KEYNAMES[183 + _i] = f"F{_i + 13}" if 183 + _i != 190 else KEYNAMES[190]
+
+# the main block every laptop keyboard has; KEY_102ND only on ISO (UK) ones
+MAIN_KEYS = ([1] + list(range(2, 59)) + list(range(59, 69)) + [87, 88, 97, 99, 100]
+             + list(range(102, 112)) + [125])
+MAIN_KEYS = [k for k in MAIN_KEYS if k != 55]
+
+
+def input_devices():
+    """[{name, event, ev, keys(set of codes), props}] from /proc/bus/input/devices."""
+    devs, cur = [], {}
+    for line in (read("/proc/bus/input/devices", "") or "").splitlines() + [""]:
+        if not line.strip():
+            if cur.get("event"):
+                devs.append(cur)
+            cur = {}
+            continue
+        tag, _, val = line.partition(": ")
+        if tag == "N":
+            cur["name"] = val.partition("=")[2].strip('"')
+        elif tag == "H":
+            ev = [h for h in val.partition("=")[2].split() if h.startswith("event")]
+            cur["event"] = ev[0] if ev else None
+        elif tag == "B":
+            k, _, bits = val.partition("=")
+            words = bits.split()
+            cur[k.lower()] = words
+    for d in devs:
+        d["evbits"] = int(d.get("ev", ["0"])[-1], 16)
+        keys = set()
+        for i, w in enumerate(reversed(d.get("key", []))):
+            v = int(w, 16)
+            for b in range(64):
+                if v >> b & 1:
+                    keys.add(i * 64 + b)
+        d["keys"] = keys
+        props = out(["udevadm", "info", "-q", "property", "-n", f"/dev/input/{d['event']}"])
+        d["props"] = dict(l.split("=", 1) for l in props.splitlines() if "=" in l)
+    return devs
+
+
+def is_pointer(d):
+    return d["evbits"] & (1 << EV_REL | 1 << 3) != 0
+
+
+class EvReader:
+    """Reads input events from devices through `sudo cat`, into a queue."""
+
+    FMT = "llHHi"
+    SIZE = struct.calcsize(FMT)
+
+    def __init__(self, devs):
+        self.q = queue.Queue()
+        self.procs = []
+        for d in devs:
+            p = subprocess.Popen(["sudo", "-n", "cat", f"/dev/input/{d['event']}"],
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            self.procs.append(p)
+            threading.Thread(target=self._pump, args=(p, d["name"]), daemon=True).start()
+
+    def _pump(self, p, name):
+        while True:
+            data = p.stdout.read(self.SIZE)
+            if len(data) < self.SIZE:
+                return
+            sec, usec, typ, code, value = struct.unpack(self.FMT, data)
+            self.q.put((name, typ, code, value, sec + usec / 1e6))
+
+    def get(self, timeout):
+        try:
+            return self.q.get(timeout=timeout)
+        except queue.Empty:
+            return None
+
+    def close(self):
+        for p in self.procs:
+            p.terminate()
+
+
+class quiet_terminal:
+    """Typed keys go nowhere while a key test reads the hardware directly."""
+
+    def __enter__(self):
+        self.fd = sys.stdin.fileno()
+        self.old = termios.tcgetattr(self.fd) if sys.stdin.isatty() else None
+        if self.old:
+            tty.setcbreak(self.fd)
+            new = termios.tcgetattr(self.fd)
+            new[3] &= ~termios.ECHO
+            termios.tcsetattr(self.fd, termios.TCSADRAIN, new)
+        return self
+
+    def __exit__(self, *a):
+        if self.old:
+            termios.tcflush(self.fd, termios.TCIFLUSH)
+            termios.tcsetattr(self.fd, termios.TCSADRAIN, self.old)
+
+
+# ------------------------------------------------------------ A: details
+
+def cpu_model():
+    for line in (read("/proc/cpuinfo", "") or "").splitlines():
+        if line.startswith("model name"):
+            m = line.split(":", 1)[1]
+            return re.sub(r"\s+", " ", re.sub(r"\((R|TM|tm)\)|\bCPU\b", "", m)).strip()
+    return ""
+
+
+def intel_generation(model):
+    m = re.search(r"i[3579]-(\d{4,5})", model)
+    if not m:
+        return None
+    n = m.group(1)
+    return int(n[:2]) if len(n) == 5 or n.startswith("1") else int(n[0])
+
+
+def memory_modules():
+    """[(GB, type, speed)] of the fitted modules, from dmidecode -t 17."""
+    mods, cur = [], {}
+    for line in out(["dmidecode", "-t", "17"], root=True).splitlines() + ["Memory Device"]:
+        line = line.strip()
+        if line == "Memory Device":
+            m = re.match(r"(\d+)\s*(GB|MB)", cur.get("Size", ""))
+            if m:
+                gb = int(m.group(1)) / (1024 if m.group(2) == "MB" else 1)
+                speed = re.match(r"\d+", cur.get("Configured Memory Speed", "")
+                                 if cur.get("Configured Memory Speed", "Unknown")[0].isdigit()
+                                 else cur.get("Speed", "") or "")
+                mods.append((gb, cur.get("Type", ""), speed.group(0) if speed else ""))
+            cur = {}
+        elif ":" in line:
+            k, v = line.split(":", 1)
+            cur[k.strip()] = v.strip()
+    return mods
+
+
+def fmt_gb(gb):
+    return f"{gb:g} GB"
+
+
+def internal_drives():
+    """[{name, model, size, kind}] internal drives: never a USB one (Ventoy)."""
+    try:
+        data = json.loads(out(["lsblk", "-J", "-b", "-d", "-o", "NAME,MODEL,SIZE,ROTA,TRAN,TYPE"]))
+    except ValueError:
+        return []
+    drives = []
+    for d in data.get("blockdevices", []):
+        name, tran = d.get("name", ""), d.get("tran") or ""
+        if d.get("type") != "disk" or tran == "usb" or name.startswith(("loop", "zram", "sr", "mmcblk")):
+            continue
+        rota = d.get("rota") in (True, "1", 1)
+        kind = "NVMe SSD" if name.startswith("nvme") else "hard drive" if rota else "SATA SSD"
+        size = int(d.get("size") or 0) / 1e9
+        size = f"{size / 1000:.2g} TB" if size >= 1000 else f"{round(size)} GB"
+        drives.append({"name": name, "model": (d.get("model") or "").strip(), "size": size,
+                       "kind": kind, "dev": f"/dev/{name}"})
+    return drives
+
+
+def gpu_renderer():
+    o = out(["eglinfo", "-B"] if WAYLAND else ["glxinfo", "-B"], timeout=30)
+    m = re.search(r"renderer(?: string)?:\s*(.+)", o)
+    return m.group(1).strip() if m else ""
+
+
+def wifi_card():
+    for head_line, kv in lspci_blocks():
+        if "Network controller" in head_line:
+            name = re.sub(r"\s*\(rev \w+\)$", "", head_line.split(": ", 1)[-1])
+            return name, kv.get("Kernel driver in use", "no driver")
+    return None, None
+
+
+def sec_A():
+    head("A. Laptop details (Laptop Test Report, page 1)")
+    man, ver, prod = dmi("system-manufacturer"), dmi("system-version"), dmi("system-product-name")
+    if not man:
+        info("dmidecode gave nothing: is this the live image (sudo without a password)?")
+    if "lenovo" in man.lower():
+        detail("A1", f"Lenovo {ver}" if ver else prod)
+        detail("A2", prod)
+    else:
+        brand = "HP" if "hewlett" in man.lower() else man.split()[0] if man else ""
+        detail("A1", prod if prod.lower().startswith(brand.lower()) else f"{brand} {prod}".strip())
+        detail("A2", "N/A" if "dell" in man.lower() else dmi("system-sku-number") or prod)
+    detail("A3", dmi("system-serial-number"))
+    model = cpu_model()
+    detail("A4", model)
+    mods = memory_modules()
+    if mods:
+        total = sum(m[0] for m in mods)
+        sizes = [m[0] for m in mods]
+        fitted = (f"{len(sizes)} × {fmt_gb(sizes[0])}" if len(set(sizes)) == 1
+                  else " + ".join(fmt_gb(s) for s in sizes))
+        kind = "-".join(x for x in mods[0][1:] if x and x != "Unknown")
+        detail("A5", f"{fmt_gb(total)} {kind}, {fitted}".replace(" ,", ","))
+    drives = internal_drives()
+    detail("A6", ", ".join(f"{d['size']} {d['kind']}" for d in drives) or "none found")
+    name, path = internal_panel()
+    if path:
+        res = (read(f"{path}/modes", "") or "").splitlines()
+        inches, texts = edid_info(path)
+        size = f'{inches}" ' if inches else ""
+        detail("A7", f"{size}{res[0] if res else '?'}"
+               + (f"  (panel {' / '.join(texts)}: look up IPS/TN)" if texts else "  (panel type: sticker/PSREF)"))
+    else:
+        detail("A7", "no built-in panel found")
+    detail("A8", re.sub(r"^Mesa |\(R\)", "", gpu_renderer()).strip())
+    wifi, driver = wifi_card()
+    bt = " + Bluetooth" if os.path.exists("/sys/class/bluetooth/hci0") else ""
+    detail("A9", f"{wifi} ({driver}){bt}" if wifi else f"no Wi-Fi card found{bt}")
+    info("A10 keyboard layout: by hand (UK = tall Enter key and £ on the 3)")
+    info("A11 operating system, A13 charger: by hand, at the end")
+    if is_libreboot():
+        detail("A12", f"Libreboot {dmi('bios-version')}")
+    else:
+        ec = re.search(r"Firmware Revision:\s*(\S+)", out(["dmidecode", "-t", "0"], root=True))
+        detail("A12", dmi("bios-version") + (f" / EC {ec.group(1)}" if ec else ""))
+    detail("A14", date.today().strftime("%-d %b %Y"))
+    # Lane A (Windows 11), internal
+    gen = intel_generation(model)
+    if gen:
+        internal(f"Lane A: Intel {gen}th gen: Windows 11 {'OK' if gen >= 8 else 'NOT supported (needs 8th gen+)'}")
+    tpm = read("/sys/class/tpm/tpm0/tpm_version_major")
+    internal(f"Lane A: TPM {tpm + '.0' if tpm else 'not visible (off in the BIOS?)'}; "
+             f"Windows key in firmware: {'yes' if run(['test', '-e', '/sys/firmware/acpi/tables/MSDM'], root=True)[0] == 0 else 'no'}")
+
+
+# ------------------------------------------------------------ 2: firmware (hints)
+
+def sec_2():
+    head("2. Start-up and firmware settings: by hand in the BIOS; hints from Linux")
+    info(f"2.3 firmware: {S['details'].get('A12') or dmi('bios-version')} (latest? check the vendor's site)")
+    rtc = out(["hwclock", "--get"], root=True)
+    m = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)(\.\d+)?([+-]\d\d:\d\d)?", rtc)
+    synced = out(["timedatectl", "show", "-p", "NTPSynchronized", "--value"]) == "yes"
+    if m:
+        diff = datetime.fromisoformat(m.group(1) + (m.group(3) or "+00:00")).timestamp() - time.time()
+        year = int(m.group(1)[:4])
+        if year < 2020:
+            info(f"2.4 the hardware clock reads {m.group(1)}: it was reset, the CMOS cell is likely flat")
+        elif synced and abs(diff) > 120:
+            hours = round(diff / 3600)
+            why = " (Windows keeps local time: fine)" if hours and abs(diff - hours * 3600) < 120 else ""
+            info(f"2.4 the hardware clock is {diff / 60:+.0f} min off network time{why}")
+        else:
+            info(f"2.4 hardware clock {m.group(1)} UTC{', matches network time' if synced else ''};"
+                 " still do the power-off test")
+    amt = any("Active Management Technology" in h for h, _ in lspci_blocks())
+    info("2.6 an Intel AMT device is visible: vPro, check Ctrl+P (MEBx)" if amt
+         else "2.6 no Intel AMT device visible: not vPro, or AMT is off (N/A or ✓)")
+    seen = {
+        "Wi-Fi": wifi_card()[0] is not None,
+        "Bluetooth": os.path.exists("/sys/class/bluetooth/hci0"),
+        "camera": bool(glob_names("/sys/class/video4linux")),
+        "microphone": "input" in out(["pactl", "list", "short", "sources"]),
+        "card reader": bool(glob_names("/sys/class/mmc_host")) or "card reader" in out(["lsusb"]).lower()
+        or "card reader" in out(["lspci"]).lower(),
+        "fingerprint": fingerprint_usb() is not None,
+        "Thunderbolt": bool(glob_names("/sys/bus/thunderbolt/devices")),
+    }
+    info("2.7 Linux sees: " + ", ".join(k for k, v in seen.items() if v))
+    missing = [k for k, v in seen.items() if not v]
+    if missing:
+        info("     not seen: " + ", ".join(missing) + " (not fitted, or switched off in the BIOS)")
+
+
+def glob_names(d):
+    return sorted(os.listdir(d)) if os.path.isdir(d) else []
+
+
+FINGERPRINT_VENDORS = ("138a:", "06cb:", "147e:", "08ff:", "27c6:", "10a5:", "1c7a:", "04f3:0c")
+
+
+def fingerprint_usb():
+    for line in out(["lsusb"]).splitlines():
+        m = re.search(r"ID (\w{4}:\w{4}) (.*)", line)
+        if m and (m.group(1).startswith(FINGERPRINT_VENDORS) or "finger" in line.lower()):
+            return m.group(2) or m.group(1)
+    return None
+
+
+# ------------------------------------------------------------ 3: CPU and memory
+
+TOOLS = ["inxi", "lshw", "dmidecode", "smartctl", "nvme", "hdparm", "upower", "sensors",
+         "stress-ng", "s-tui", "evtest", "mpv", "v4l2-ctl", "bluetoothctl", "fprintd-enroll",
+         "pcsc_scan", "boltctl", "fwupdmgr", "pavucontrol", "speaker-test", "pw-record",
+         "speedtest-cli", "mmcli", "ethtool", "brightnessctl", "udevadm"]
+TOOLS += (["eglinfo", "glmark2-es2-wayland", "wev", "wlr-randr"] if WAYLAND
+          else ["glxinfo", "glmark2", "xev", "xrandr"])
+
+
+def sec_3():
+    head("3. Processor and memory")
+    if want("3.1"):
+        missing = [t for t in TOOLS if not have(t)]
+        if missing:
+            mark("3.1", "fail", "")
+            info(f"missing tools: {' '.join(missing)}: the stick's image is too old; rebuild it")
+        for k in ("A4", "A5", "A6", "A7"):
+            if k not in S["details"]:
+                sec_A()
+                break
+        say(f"   CPU {S['details'].get('A4')}, RAM {S['details'].get('A5')}, "
+            f"storage {S['details'].get('A6')}, screen {S['details'].get('A7')}")
+        if not missing:
+            ask_mark("3.1", "Do processor, memory, storage and screen match section A and the listing?",
+                     "doesn't match the listing")
+    if want("3.2"):
+        mods = memory_modules()
+        fitted = sum(m[0] for m in mods)
+        total = int(re.search(r"MemTotal:\s+(\d+)", read("/proc/meminfo", "MemTotal: 0")).group(1)) / 1024 ** 2
+        if fitted:
+            ok = total >= fitted * 0.85
+            mark("3.2", "pass" if ok else "fail",
+                 f"{total:.1f} GiB usable of {fmt_gb(fitted)} fitted" if ok
+                 else f"only {total:.1f} GiB of {fmt_gb(fitted)} detected")
+        else:
+            info(f"3.2 {total:.1f} GiB usable; dmidecode lists no modules: compare with Memtest86+")
+    if want("3.3"):
+        mark("3.3", "hand", "Memtest86+ from the boot menu; passes / errors go in B8")
+        if not QUICK and have("memtester") and ask("Run a quick in-Linux recheck with memtester (1 GB, a few minutes)?", False):
+            rc, o = run(["memtester", "1G", "1"], root=True, timeout=1800)
+            info("memtester: " + ("no errors" if rc == 0 else f"FAILED (exit {rc}): " + o.strip().splitlines()[-1]))
+
+
+# ------------------------------------------------------------ 4: battery
+
+def sec_4():
+    head("4. Battery and charging")
+    bats = batteries()
+    if not bats:
+        mark("4.1", "fail", "no battery found")
+        return
+    mark("4.1", "pass", ", ".join(bats))
+    if "dell" in vendor().lower():
+        internal("Dell: BIOS Primary Battery Charge Configuration must be Standard or Adaptive")
+    for i, b in enumerate(bats[:2]):
+        health, cycles, status = bat_health(b)
+        if i == 0:
+            measure("B1", health if health is not None else "N/A")
+            measure("B2", cycles if cycles is not None else "not reported")
+            if health is not None and health < 80:
+                info("60-79%: sell with the % in the listing" if health >= 60
+                     else "below 60%: replace the battery or price it as needing one")
+        else:
+            measure("B3", health if health is not None else "N/A")
+    if len(bats) < 2:
+        measure("B3", "N/A")
+    if want("4.6"):
+        # 4.6 a charge limit left by the last owner (ThinkPads keep it in the EC)
+        limits = {b: read(f"{PS}/{b}/charge_control_end_threshold") for b in bats}
+        low = {b: v for b, v in limits.items() if v and v.isdigit() and int(v) < 100}
+        if low:
+            info("charge limit set: " + ", ".join(f"{b} {v}%" for b, v in low.items()))
+            if ask("Set it back to 100%?", True):
+                for b in low:
+                    write_root(f"{PS}/{b}/charge_control_end_threshold", 100)
+            still = [b for b in low if read(f"{PS}/{b}/charge_control_end_threshold") != "100"]
+            mark("4.6", "fail" if still else "pass", f"limit still on {', '.join(still)}" if still else "reset to 100%")
+        else:
+            mark("4.6", "pass", "no limit" if not any(limits.values()) else "100%")
+    if want("4.2"):
+        # 4.2 charging
+        if ac_online() is None:
+            info("no AC adapter interface in /sys: watch the bar's BATTERY item instead")
+        if not ac_online():
+            wait_for(ac_online, 90, "Plug in the laptop's own charger")
+        if ac_online():
+            charging = wait_for(lambda: bat_health(bats[0])[2] in ("Charging", "Full", "Not charging"), 10)
+            info(f"on AC, battery {bat_health(bats[0])[2].lower()}")
+            if charging:
+                ask_mark("4.2", "Is the charge light on?", "charge light doesn't work")
+            else:
+                mark("4.2", "fail", "doesn't charge from the charger")
+        else:
+            mark("4.2", "fail", "charger not detected")
+    if want("4.4"):
+        # 4.4 the plug
+        if ac_online() or wait_for(ac_online, 60, "Plug in the charger"):
+            wait_enter("Wiggle the charger plug gently in each direction for 15 s, starting now")
+            drops, was, end = 0, True, time.time() + 15
+            while time.time() < end:
+                now = bool(ac_online())
+                drops += was and not now
+                was = now
+                time.sleep(0.1)
+            mark("4.4", "pass" if not drops else "fail",
+                 "" if not drops else f"charging dropped out {drops}× when the plug moved")
+    if want("4.3"):
+        # 4.3 + B4 on battery
+        if wait_for(lambda: ac_online() is False, 60, "Unplug the charger"):
+            set_brightness(50)
+            secs = 20 if QUICK else 60
+            say(f"   half brightness; leave it idle for {secs} s ...")
+            time.sleep(secs)
+            status = bat_health(bats[0])[2]
+            mark("4.3", "pass" if status == "Discharging" else "fail",
+                 "" if status == "Discharging" else f"battery says {status} off AC")
+            hours = bat_runtime_hours()
+            measure("B4", f"{round(hours * 2) / 2:g}" if hours else "N/A")
+            wait_for(ac_online, 60, "Plug the charger back in")
+        else:
+            mark("4.3", "fail", "never saw the charger unplugged")
+    if want("4.5"):
+        # 4.5 USB-C charging
+        ports = glob_names("/sys/class/typec")
+        if not ports:
+            mark("4.5", "na", "no USB-C ports")
+        else:
+            tb = out(["fwupdmgr", "get-devices", "--json"], timeout=60)
+            try:
+                for d in json.loads(tb).get("Devices", []):
+                    if "thunderbolt" in d.get("Name", "").lower():
+                        info(f"{d['Name']}: firmware {d.get('Version', '?')} (T480 & co: update if old)")
+            except ValueError:
+                pass
+            if ask("Does this model charge over USB-C?", True):
+                wait_for(lambda: ac_online() is False, 60, "Unplug the barrel charger")
+                ok = wait_for(ac_online, 90, "Plug in the 65 W USB-C charger")
+                mark("4.5", "pass" if ok else "fail", "" if ok else "doesn't charge over USB-C")
+            else:
+                mark("4.5", "na")
+
+
+def run_live(cmd, root=False, prefix="   | "):
+    """Run cmd showing its output as it comes; (returncode, all output)."""
+    if root and os.geteuid() != 0:
+        cmd = ["sudo", "-n"] + cmd
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, errors="replace")
+    except FileNotFoundError:
+        return 127, f"{cmd[0]}: not installed"
+    lines = []
+    for line in p.stdout:
+        lines.append(line)
+        print(c("2", prefix + line.rstrip()), flush=True)
+    return p.wait(), "".join(lines)
+
+
+# ------------------------------------------------------------ 5: screen
+
+def sec_5():
+    head("5. Screen and graphics")
+    set_brightness(100)
+    if want("5.1", "5.2"):
+        say("   Six full-screen colours: red, green, blue, white, grey, black. Look closely at each.")
+        imgs = colour_images(["red", "green", "blue", "white", "grey", "black"])
+        mpv_fullscreen(imgs, "Space, Enter or a click: next colour; q: stop")
+        ask_mark("5.1", "No dead (black) or stuck (coloured) pixels on any colour?", "stuck/dead pixels: how many, where")
+        ask_mark("5.2", "No lines, bright spots, pressure marks or patches?", "line/bright spot: what, where")
+    if want("5.3"):
+        mpv_fullscreen(colour_images(["black"]), "Black at full brightness: dim the room, look at the edges; q when done")
+        ask_mark("5.3", "Backlight even, with only mild bleed or clouding at the edges?", "backlight bleed")
+    if want("5.4"):
+        # 5.4 brightness keys, watched in /sys/class/backlight
+        if brightness_pct() is None:
+            info("no backlight interface in /sys: judge it by eye")
+            ask_mark("5.4", "Do the brightness keys go from minimum to maximum without flicker?", "brightness keys")
+        else:
+            say(c("1;33", "   > Press brightness down to the minimum, then up to the maximum. Enter when done."))
+            lo = hi = brightness_pct()
+            end = time.time() + 120
+            while time.time() < end and not enter_pressed(0.1):
+                p = brightness_pct()
+                lo, hi = min(lo, p), max(hi, p)
+                print(f"\r   brightness {p:3}%   (seen {lo}%-{hi}%) ", end="", flush=True)
+            print()
+            if lo <= 10 and hi >= 95:
+                ask_mark("5.4", "Did every step change it, with no flicker at low brightness?",
+                         "flickers at low brightness")
+            else:
+                mark("5.4", "fail", f"brightness only went {lo}%-{hi}%")
+            set_brightness(100)
+    if want("5.5"):
+        mpv_fullscreen(colour_images(["white"]), "White: move the lid between 45° and 135° and twist it gently; q when done")
+        ask_mark("5.5", "No flicker, lines or blackouts while the lid moved?", "flickers when the lid moves (screen cable)")
+    if want("5.6"):
+        touch = [d for d in input_devices() if d["props"].get("ID_INPUT_TOUCHSCREEN") == "1"]
+        if not touch:
+            mark("5.6", "na", "no touchscreen")
+        else:
+            ask_mark("5.6", f"{touch[0]['name']}: touch every corner and the middle. Does the pointer follow?",
+                     "touchscreen doesn't respond everywhere")
+    if want("5.7"):
+        renderer = gpu_renderer()
+        info(f"renderer: {renderer or 'none'}")
+        if not renderer or re.search(r"llvmpipe|softpipe|swrast", renderer, re.I):
+            mark("5.7", "fail", "no graphics acceleration (software rendering)")
+            return
+        if QUICK:
+            info("5.7 / B12: glmark2 skipped (--quick)")
+            return
+        say("   glmark2: a few minutes. Watch for artefacts, freezes or flicker.")
+        rc, o = run_live(["glmark2-es2-wayland"] if WAYLAND else ["glmark2"])
+        score = re.search(r"glmark2 Score:\s*(\d+)", o)
+        if score:
+            measure("B12", score.group(1))
+        if rc == 0 and score:
+            ask_mark("5.7", "Did glmark2 run with no artefacts, freezes or flicker?", "graphics artefacts")
+        else:
+            mark("5.7", "fail", "glmark2 didn't finish")
+
+
+# ------------------------------------------------------------ 6: keyboard
+
+def keyboards():
+    skip = ("Power Button", "Sleep Button", "Lid Switch", "PC Speaker")
+    return [d for d in input_devices() if d["evbits"] & (1 << EV_KEY) and not is_pointer(d)
+            and not d["name"].startswith(skip)]
+
+
+def key_test():
+    devs = keyboards()
+    if not devs:
+        say("   no keyboard devices found")
+        return None
+    info("reading: " + ", ".join(d["name"] for d in devs))
+    uk = ask("UK (ISO) keyboard, with a key left of Z and a tall Enter?", True)
+    expected = set(MAIN_KEYS) | ({86} if uk else set())
+    say(c("1;33", "   > Press every key once: all letters, numbers, punctuation, F1-F12, arrows,\n"
+          "     Home/End, PgUp/PgDn, Insert/Delete, PrtSc, then every Fn key (volume, mute,\n"
+          "     mic mute, brightness, ...). Characters aren't typed anywhere.\n"
+          "     Press Esc 3 times quickly to finish."))
+    pressed, last_up, repeats, chatter, extra, escs = {}, {}, {}, set(), [], []
+    inhibit = background(["systemd-inhibit", "--what=handle-power-key:handle-suspend-key:"
+                          "handle-hibernate-key", "--why=presale-test key test", "sleep", "infinity"])
+    rd = EvReader(devs)
+    width = shutil.get_terminal_size().columns - 1
+    with quiet_terminal():
+        while True:
+            ev = rd.get(0.5)
+            if not ev:
+                continue
+            dev, typ, code, val, t = ev
+            if typ != EV_KEY:
+                continue
+            if val == 2:
+                repeats[code] = repeats.get(code, 0) + 1
+                continue
+            if val == 0:
+                last_up[code] = t
+                continue
+            if code in last_up and t - last_up[code] < 0.03:
+                chatter.add(code)
+            pressed[code] = pressed.get(code, 0) + 1
+            if code not in expected and code not in extra:
+                extra.append(code)
+            if code == 1:
+                escs = [x for x in escs if t - x < 1.5] + [t]
+                if len(escs) >= 3:
+                    break
+            left = sorted(expected - pressed.keys())
+            line = (f"   {len(expected) - len(left)}/{len(expected)}  {KEYNAMES.get(code, code)}"
+                    f" ({dev})  to press: " + " ".join(KEYNAMES.get(k, str(k)) for k in left))
+            print("\r\033[K" + line[:width], end="", flush=True)
+    rd.close()
+    if inhibit:
+        inhibit.terminate()
+    print()
+    return {"missing": sorted(expected - pressed.keys()), "chatter": sorted(chatter),
+            "held": sorted(k for k, n in repeats.items() if n > 30), "extra": extra}
+
+
+def names(codes):
+    return ", ".join(KEYNAMES.get(k, f"key {k}") for k in codes)
+
+
+def set_led(name, value):
+    write_root(f"/sys/class/leds/{name}/brightness", value)
+
+
+def sec_6():
+    head("6. Keyboard and pointing")
+    if want("6.1", "6.2"):
+        r = key_test()
+        if r is None:
+            mark("6.1", "fail", "no keyboard found")
+        else:
+            if r["held"]:
+                info(f"held down long (stuck?): {names(r['held'])}")
+            if r["chatter"]:
+                mark("6.1", "fail", f"repeats by itself: {names(r['chatter'])}")
+            elif r["missing"]:
+                say(f"   not pressed: {names(r['missing'])}")
+                if ask("Are those all keys this laptop doesn't have?", False):
+                    mark("6.1", "pass")
+                else:
+                    note = input(c("1;33", "   which are dead? ")).strip() or names(r["missing"])
+                    mark("6.1", "fail", f"dead: {note}")
+            else:
+                ask_mark("6.1", "Did every key press cleanly, none stiff or sticky?", "stiff/sticky key")
+            say(f"   other keys seen: {names(r['extra']) or 'none'}")
+            ask_mark("6.2", "Did every Fn key show up above, or do its job (some brightness keys are EC-only)?",
+                     "dead Fn key")
+    if want("6.3"):
+        # 6.3 status lights: blink each one the kernel can drive
+        skip = re.compile(r"numlock|scrolllock|kana|compose|kbd_backlight|thinklight|mmc|phy|rfkill|hci|wlan|::lan")
+        leds, caps = [], False
+        for n in glob_names("/sys/class/leds"):
+            if skip.search(n):
+                continue
+            if n.endswith("::capslock"):
+                if caps:
+                    continue
+                caps = True
+            leds.append(n)
+        for n in leds:
+            old, mx = read(f"/sys/class/leds/{n}/brightness", "0"), read(f"/sys/class/leds/{n}/max_brightness", "1")
+            say(f"   blinking {n} ...")
+            for _ in range(3):
+                set_led(n, mx)
+                time.sleep(0.4)
+                set_led(n, 0)
+                time.sleep(0.4)
+            set_led(n, old)
+        ask_mark("6.3", "Did each of those lights blink, and are power and charge lights working?",
+                 "status light doesn't work: which")
+    if want("6.4"):
+        # 6.4 keyboard backlight / ThinkLight
+        kbd = [n for n in glob_names("/sys/class/leds") if re.search(r"kbd_backlight|thinklight", n)]
+        if not kbd:
+            mark("6.4", "na", "no keyboard backlight")
+        else:
+            for n in kbd:
+                old, mx = read(f"/sys/class/leds/{n}/brightness", "0"), int(read(f"/sys/class/leds/{n}/max_brightness", "1"))
+                for lvl in list(range(mx + 1)) + [0]:
+                    say(f"   {n}: level {lvl}/{mx}")
+                    set_led(n, lvl)
+                    time.sleep(1.5)
+                set_led(n, old)
+            ask_mark("6.4", "Did all keys light evenly at every level?", "keyboard backlight uneven")
+    if want("6.5", "6.6"):
+        pointing()
+
+
+BTN = {272: "left", 273: "right", 274: "middle"}
+
+
+def watch_pointer(devs, msg, seconds=None):
+    """Read devs until Enter (or seconds): (buttons seen, motion events, two-finger seen)."""
+    rd = EvReader(devs)
+    buttons, motion, two = set(), 0, False
+    if msg:
+        say(c("1;33", f"   > {msg}"))
+    end = time.time() + (seconds or 600)
+    with quiet_terminal():
+        while time.time() < end:
+            if seconds is None and select.select([sys.stdin], [], [], 0)[0]:
+                if sys.stdin.read(1) == "\n":
+                    break
+            ev = rd.get(0.1)
+            if not ev:
+                continue
+            _, typ, code, val, _ = ev
+            if typ == EV_KEY and val == 1 and code in BTN:
+                buttons.add(BTN[code])
+                print(f"\r\033[K   buttons seen: {', '.join(sorted(buttons))}", end="", flush=True)
+            elif typ == EV_KEY and code == 333 and val == 1:  # BTN_TOOL_DOUBLETAP
+                two = True
+            elif typ in (EV_REL, 3):
+                motion += 1
+    rd.close()
+    print()
+    return buttons, motion, two
+
+
+def pointing():
+    devs = input_devices()
+    pads = [d for d in devs if d["props"].get("ID_INPUT_TOUCHPAD") == "1"]
+    sticks = [d for d in devs if d["props"].get("ID_INPUT_POINTINGSTICK") == "1"]
+    if want("6.5"):
+        if not pads:
+            mark("6.5", "fail", "no touchpad detected")
+        else:
+            b, _, two = watch_pointer(pads + sticks, "Touchpad: move over the whole surface, scroll with two "
+                                      "fingers, click the left and right buttons. Enter when done.")
+            need = {"left", "right"} if any(273 in d["keys"] for d in pads) else {"left"}
+            if not need <= b:
+                mark("6.5", "fail", f"{' and '.join(sorted(need - b))} button not detected")
+            else:
+                if not two:
+                    info("no two-finger contact seen")
+                ask_mark("6.5", "Smooth pointer with no jumps or dead areas, and scrolling works?",
+                         "touchpad jumps / dead area")
+    if want("6.6"):
+        if not sticks:
+            mark("6.6", "na", "no TrackPoint")
+            return
+        say("   TrackPoint drift: don't touch it for 10 s ...")
+        _, drift, _ = watch_pointer(sticks, None, seconds=10)
+        b, _, _ = watch_pointer(sticks + pads, "TrackPoint: move it, press its three buttons, hold middle + push "
+                                "to scroll. Enter when done.")
+        if drift > 5:
+            mark("6.6", "fail", f"drifts on its own ({drift} moves untouched): replace the cap")
+        elif len(b) < 3:
+            mark("6.6", "fail", f"{', '.join(sorted(set(BTN.values()) - b))} button not detected")
+        else:
+            ask_mark("6.6", "Smooth movement, and middle-button scrolling works?", "TrackPoint jumpy")
+
+
+# ------------------------------------------------------------ 7: sound and camera
+
+def sinks():
+    try:
+        return json.loads(out(["pactl", "-f", "json", "list", "sinks"]) or "[]")
+    except ValueError:
+        return []
+
+
+def headphones():
+    """'available' / 'not available' / None (no jack detection)."""
+    for s in sinks():
+        for p in s.get("ports", []):
+            if "headphone" in (p.get("name", "") + p.get("description", "")).lower():
+                a = p.get("availability", "")
+                return a if a in ("available", "not available") else None
+    return None
+
+
+def speaker_test():
+    run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "0"])
+    run(["speaker-test", "-c", "2", "-t", "wav", "-l", "1"], timeout=30)
+
+
+def record(seconds, path, msg):
+    run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SOURCE@", "1.0"])
+    say(c("1;33", f"   > {msg}"))
+    p = subprocess.Popen(["pw-record", "--rate", "48000", "--channels", "1", "--format", "s16", path],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for s in range(seconds, 0, -1):
+        print(f"\r   recording ... {s} ", end="", flush=True)
+        time.sleep(1)
+    print()
+    p.send_signal(2)
+    p.wait(5)
+
+
+def level_dbfs(path):
+    """RMS level of a 16-bit WAV in dBFS (-inf for digital silence)."""
+    try:
+        with wave.open(path) as w:
+            a = array.array("h", w.readframes(w.getnframes()))
+    except (OSError, wave.Error, EOFError):
+        return None
+    a = a[len(a) // 10:]  # skip the start-up click
+    if not a:
+        return None
+    rms = math.sqrt(sum(x * x for x in a) / len(a))
+    return 20 * math.log10(rms / 32768) if rms else float("-inf")
+
+
+def sec_7():
+    head("7. Sound and camera")
+    mic = os.path.join(STATE_DIR, "mic.wav")
+    if want("7.1"):
+        run(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "0.8"])
+        say("   80% volume: it says \"Front Left\" from the left, then \"Front Right\" from the right.")
+        speaker_test()
+        ask_mark("7.1", "Both sides clear, with no crackle, buzz or rattle?", "speaker crackles / one side dead")
+    if want("7.2"):
+        jack = headphones()
+        if jack is None:
+            wait_enter("Plug in the earbuds")
+        else:
+            wait_for(lambda: headphones() == "available", 60, "Plug in the earbuds")
+        say("   playing in the earbuds; wiggle the plug while it plays")
+        speaker_test()
+        ok = ask_mark("7.2", "Both sides in the earbuds, with no crackle?", "headphone jack: one side / crackle")
+        if jack is not None:
+            wait_for(lambda: headphones() == "not available", 60, "Unplug the earbuds")
+            if ok and headphones() == "available":
+                info("the jack still reads as plugged in")
+    if want("7.3"):
+        run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "0"])
+        mic = os.path.join(STATE_DIR, "mic.wav")
+        record(5, mic, "Talk normally for 5 seconds, from where you sit")
+        lvl = level_dbfs(mic)
+        if lvl is None or lvl < -50:
+            mark("7.3", "fail", "the microphone hears nothing" if lvl is None or lvl == float("-inf")
+                 else f"very quiet ({lvl:.0f} dBFS)")
+        else:
+            info(f"level {lvl:.0f} dBFS; playing it back")
+            run(["pw-play", mic], timeout=15)
+            ask_mark("7.3", "Was your voice clear?", "microphone muffled / noisy")
+    if want("7.4"):
+        if not ask("Has it a microphone mute key?", True):
+            mark("7.4", "na")
+        else:
+            wait_enter("Press the mic mute key (its light should come on)")
+            record(5, mic, "Talk again for 5 seconds")
+            lvl = level_dbfs(mic)
+            muted = lvl is not None and lvl < -65
+            led = ask("Did the mic mute light come on (Enter if it has none)?", True)
+            mark("7.4", "pass" if muted and led else "fail",
+                 "" if muted and led else "mute key doesn't silence the mic" if not muted else "mic mute light")
+            wait_enter("Press mic mute again to unmute")
+    if want("7.5", "7.6"):
+        # 7.5 / 7.6 webcam
+        cams = []
+        for v in glob_names("/sys/class/video4linux"):
+            if read(f"/sys/class/video4linux/{v}/index") == "0":
+                cams.append((v, read(f"/sys/class/video4linux/{v}/name", "")))
+        if not cams:
+            mark("7.5", "fail", "no camera found (switched off in the BIOS?)")
+            return
+        info("cameras: " + ", ".join(f"/dev/{v} {n}" for v, n in cams))
+        dev = next((f"/dev/{v}" for v, n in cams if "ir" not in n.lower().split()), f"/dev/{cams[0][0]}")
+        frame = os.path.join(STATE_DIR, "frame.raw")
+        rc, _ = run(["v4l2-ctl", "-d", dev, "--stream-mmap", "--stream-count=3", f"--stream-to={frame}"], timeout=20)
+        if rc != 0 or not os.path.exists(frame) or not os.path.getsize(frame):
+            mark("7.5", "fail", f"{dev} gives no picture")
+            return
+        say(c("1;33", "   > The camera picture opens: check focus and colour, the camera light, and the "
+              "shutter (if fitted). q closes it."))
+        subprocess.call(["mpv", "--really-quiet", "--profile=low-latency", "--untimed", f"av://v4l2:{dev}"])
+        ask_mark("7.5", "A clear, focused picture with normal colours?", "webcam blurry / no picture")
+        if ask("Has it a camera light or a privacy shutter?", True):
+            ask_mark("7.6", "Did the light come on, and does the shutter cover the lens fully?",
+                     "camera light / shutter")
+        else:
+            mark("7.6", "na")
+
+
+# ------------------------------------------------------------ 8: network
+
+def nm_devices():
+    devs = []
+    for line in out(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE", "device"]).splitlines():
+        p = line.split(":")
+        if len(p) >= 3:
+            devs.append({"dev": p[0], "type": p[1], "state": p[2]})
+    return devs
+
+
+def online():
+    return out(["nmcli", "networking", "connectivity", "check"]) == "full"
+
+
+def rfkill_hard(kind):
+    for line in out(["rfkill", "-n", "-o", "TYPE,HARD"]).splitlines():
+        t, _, hard = line.partition(" ")
+        if t == kind and hard.strip() == "blocked":
+            return True
+    return False
+
+
+def sec_8():
+    head("8. Wireless and network")
+    devs = nm_devices()
+    wifi = [d["dev"] for d in devs if d["type"] == "wifi"]
+    eth = [d["dev"] for d in devs if d["type"] == "ethernet"]
+    if want("8.1"):
+        if not wifi:
+            mark("8.1", "fail", "Wi-Fi switch off (hard blocked)" if rfkill_hard("wlan")
+                 else "no Wi-Fi card found (off in the BIOS?)")
+        else:
+            for e in eth:
+                if read(f"/sys/class/net/{e}/carrier") == "1":
+                    wait_for(lambda: read(f"/sys/class/net/{e}/carrier") != "1", 60,
+                             "Unplug the Ethernet cable for the Wi-Fi test")
+            run(["nmcli", "radio", "wifi", "on"])
+            if not any(d["state"] == "connected" for d in nm_devices() if d["type"] == "wifi"):
+                say("   not connected: pick a network in nmtui, then Quit")
+                interactive(["nmtui", "connect"])
+            ok = wait_for(online, 30)
+            sig = [l for l in out(["nmcli", "-t", "-f", "IN-USE,SIGNAL,SSID", "device", "wifi"]).splitlines()
+                   if l.startswith("*")]
+            signal = sig[0].split(":")[1] + "% signal" if sig else ""
+            if not ok:
+                mark("8.1", "fail", "connects but no internet" if sig else "won't connect")
+            else:
+                info(f"connected, {signal}; speed test ...")
+                rc, o = run(["speedtest-cli", "--simple"], timeout=120)
+                d = re.search(r"Download:\s*([\d.]+)", o)
+                u = re.search(r"Upload:\s*([\d.]+)", o)
+                if d and u:
+                    measure("B13", f"{float(d.group(1)):.0f} / {float(u.group(1)):.0f}")
+                else:
+                    info("speedtest-cli failed: " + (o.strip().splitlines() or ["?"])[-1])
+                ok = run(["curl", "-sfI", "-m", "10", "https://archlinux.org"])[0] == 0
+                mark("8.1", "pass" if ok else "fail", signal if ok else "no web pages over Wi-Fi")
+    if want("8.2"):
+        run(["rfkill", "unblock", "bluetooth"], root=True)
+        if not os.path.exists("/sys/class/bluetooth/hci0") and not wait_for(
+                lambda: os.path.exists("/sys/class/bluetooth/hci0"), 5):
+            if ask("No Bluetooth adapter found. Does this model have Bluetooth?", False):
+                mark("8.2", "fail", "Bluetooth adapter not found (off in the BIOS?)")
+            else:
+                mark("8.2", "na")
+        else:
+            run(["bluetoothctl", "power", "on"])
+            say("   Open your phone's Bluetooth settings (that makes it visible). Scanning 20 s ...")
+            run(["bluetoothctl", "--timeout", "20", "scan", "on"], timeout=30)
+            found = [l.split(" ", 2)[2] for l in out(["bluetoothctl", "devices"]).splitlines()
+                     if l.startswith("Device ") and len(l.split(" ", 2)) == 3]
+            say("   found: " + (", ".join(found) or "nothing"))
+            if not found:
+                mark("8.2", "fail", "finds no devices")
+            else:
+                ask_mark("8.2", "Is your phone (or another device you know) in that list?", "doesn't find devices")
+    if want("8.3"):
+        if not eth:
+            mark("8.3", "na", "no Ethernet port")
+        else:
+            e = eth[0]
+            if wait_for(lambda: read(f"/sys/class/net/{e}/carrier") == "1", 60,
+                        "Plug the Ethernet cable from the gigabit switch"):
+                time.sleep(3)
+                speed = int(read(f"/sys/class/net/{e}/speed", "0") or 0)
+                measure("B14", speed)
+                run(["nmcli", "radio", "wifi", "off"])
+                net = wait_for(online, 30)
+                run(["nmcli", "radio", "wifi", "on"])
+                if not net:
+                    mark("8.3", "fail", "link but no internet over Ethernet")
+                elif speed >= 1000:
+                    mark("8.3", "pass", f"{speed} Mbit/s")
+                else:
+                    info(f"link at {speed} Mbit/s")
+                    ask_mark("8.3", "Is that this port's full speed (cable and switch are gigabit, "
+                             "port is 10/100)?", f"links at {speed} Mbit/s only")
+            else:
+                mark("8.3", "fail", "no link")
+    if want("8.4"):
+        o = out(["mmcli", "-L"])
+        modems = re.findall(r"/Modem/\d+ (.+)", o)
+        usb = [l.split(" ", 6)[-1] for l in out(["lsusb"]).splitlines()
+               if re.search(r"Sierra|Fibocom|Quectel|Huawei|Telit|Ericsson|Gobi|WWAN|LTE|Mobile Broadband", l, re.I)]
+        if modems:
+            mark("8.4", "pass", modems[0])
+        elif usb:
+            mark("8.4", "pass", f"{usb[0]} (not running in ModemManager)")
+        else:
+            mark("8.4", "na", "no WWAN card")
+            info("SIM slot but no card? Then it is N/A ('not fitted'), not ✗")
+
+
+# ------------------------------------------------------------ 9: ports
+
+def usb_watch(msg, done_when=None):
+    """Show each USB device plugged in until Enter: [(port, speed Mbit/s)]."""
+    q2 = queue.Queue()
+    p = subprocess.Popen(["udevadm", "monitor", "--udev", "--subsystem-match=usb/usb_device"],
+                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+
+    def pump():
+        for line in p.stdout:
+            m = re.match(r"UDEV\s+\[[\d.]+\]\s+add\s+(\S+)", line)
+            if m:
+                q2.put(m.group(1))
+    threading.Thread(target=pump, daemon=True).start()
+    say(c("1;33", f"   > {msg} (Enter when done)"))
+    seen = []
+    while True:
+        if enter_pressed(0.2):
+            break
+        while not q2.empty():
+            path = q2.get()
+            port = path.rsplit("/", 1)[-1]
+            time.sleep(0.3)
+            speed = read(f"/sys{path}/speed", "?")
+            prod = read(f"/sys{path}/product", "") or read(f"/sys{path}/idProduct", "")
+            usb = "USB 3" if speed.isdigit() and int(speed) >= 5000 else "USB 2" if speed == "480" else f"{speed} Mbit/s"
+            seen.append((port, speed))
+            ports = len({x for x, _ in seen})
+            say(f"   + port {port}: {prod} at {usb}   ({ports} port{'s' if ports > 1 else ''} so far)")
+        if done_when and done_when(seen):
+            break
+    p.terminate()
+    return seen
+
+
+def ask_number(question, default):
+    while True:
+        a = input(c("1;33", f"   ? {question} [{default}] ")).strip()
+        if not a:
+            return default
+        if a.isdigit():
+            return int(a)
+
+
+def outputs(kind):
+    """drm connectors of one kind: HDMI, DP or VGA (eDP is the panel)."""
+    pre = {"HDMI": ("HDMI",), "DP": ("DP-",), "VGA": ("VGA",)}[kind]
+    return {n: v for n, v in connectors().items() if n.startswith(pre)}
+
+
+def hdmi_sound():
+    """Play the speaker test through the external display; True if it was heard."""
+    old = out(["pactl", "get-default-sink"])
+    ext = [s["name"] for s in sinks() if re.search(r"hdmi|displayport", s["name"] + s.get("description", ""), re.I)]
+    pav = None
+    if ext:
+        run(["pactl", "set-default-sink", ext[0]])
+    else:
+        say("   no display sink yet: in the volume window, Configuration tab, pick the HDMI / "
+            "DisplayPort profile, then close it")
+        pav = background(["pavucontrol", "--tab=4"])
+        if pav:
+            pav.wait()
+    speaker_test()
+    heard = ask("Did the monitor's speakers play \"Front Left\" and \"Front Right\"?")
+    if old:
+        run(["pactl", "set-default-sink", old])
+    return heard
+
+
+def video_out(item, kind, label):
+    """9.3-9.5: an output of one kind; returns True if its sound test is still to do."""
+    if not outputs(kind):
+        mark(item, "na", f"no {label} output")
+        return False
+    if not ask(f"Has it a {label} port?", True):
+        mark(item, "na")
+        return False
+    ok = wait_for(lambda: any(s == "connected" for s, _ in outputs(kind).values()), 90,
+                  f"Plug the monitor into the {label} port")
+    if not ok:
+        mark(item, "fail", "monitor not detected")
+        return False
+    if not WAYLAND:
+        run(["xrandr", "--auto"])
+    ask_mark(item, "Is the picture on the monitor sharp and steady?", "no picture / flickers")
+    return kind != "VGA"
+
+
+def sec_9():
+    head("9. Ports and extras")
+    if want("9.1"):
+        total = ask_number("How many USB-A ports has it (the boot stick's included)?", 3)
+        seen = usb_watch(f"Plug one USB device (a stick or mouse) into each of the other {total - 1} "
+                         "USB-A ports in turn")
+        works = len({p for p, _ in seen}) + 1
+        mark("9.1", "pass" if works >= total else "fail",
+             f"{min(works, total)} of {total}" + (" (the boot stick's port counted)" if total > 1 else ""))
+    if want("9.2"):
+        typec = glob_names("/sys/class/typec")
+        tbt = glob_names("/sys/bus/thunderbolt/devices")
+        if not typec and not tbt:
+            mark("9.2", "na", "no USB-C ports")
+        else:
+            if tbt:
+                info("Thunderbolt: " + (out(["boltctl", "list"]) or "no devices"))
+            seen = usb_watch("Plug a USB-C stick or USB-C hub into each USB-C port in turn")
+            faults = [] if seen else ["no USB data"]
+            charge = S["marks"].get("4.5", {}).get("r")
+            if charge == "fail":
+                faults.append("doesn't charge")
+            elif charge is None:
+                info("charging over USB-C is 4.5: run `presale-test 4.5`")
+            old = {n for n, (s, _) in connectors().items() if s == "connected"}
+            if wait_for(lambda: {n for n, (s, _) in connectors().items() if s == "connected"} - old, 60,
+                        "Plug the monitor in with a USB-C to HDMI/DP adapter or cable"):
+                if not WAYLAND:
+                    run(["xrandr", "--auto"])
+                if not ask("Picture on the monitor?"):
+                    faults.append("no video")
+            else:
+                faults.append("no video (monitor not detected)")
+            mark("9.2", "fail" if faults else "pass", ", ".join(faults))
+    sound = False
+    for item, kind, label in (("9.3", "HDMI", "HDMI"), ("9.4", "DP", "DisplayPort / Mini DisplayPort"),
+                              ("9.5", "VGA", "VGA")):
+        if want(item):
+            sound = video_out(item, kind, label) or sound
+    if want("9.6"):
+        if not outputs("HDMI") and not outputs("DP"):
+            mark("9.6", "na", "no HDMI or DisplayPort output")
+            sound = None
+        elif not sound and not any(s == "connected" for n, (s, _) in connectors().items()
+                                 if not n.startswith(("eDP", "LVDS", "VGA"))):
+            if not wait_for(lambda: any(s == "connected" for n, (s, _) in connectors().items()
+                                        if n.startswith(("HDMI", "DP"))), 60,
+                            "Plug in a monitor with speakers (HDMI or DisplayPort)"):
+                mark("9.6", "na", "no digital video output")
+                sound = None
+        if sound is not None:
+            if hdmi_sound():
+                mark("9.6", "pass")
+            else:
+                mark("9.6", "fail", "no sound through the display")
+    if want("9.7"):
+        readers = glob_names("/sys/class/mmc_host") or re.findall(r"card ?reader", (out(["lsusb"]) + out(["lspci"])).lower())
+        if not readers:
+            mark("9.7", "na", "no SD card reader")
+        else:
+            before = set(glob_names("/sys/block"))
+            new = lambda: [b for b in glob_names("/sys/block") if b not in before and not b.startswith(("loop", "dm-"))]
+            if wait_for(lambda: new() and int(read(f"/sys/block/{new()[0]}/size", "0") or 0) > 0, 60,
+                        "Insert an SD card"):
+                rc, _ = run(["dd", f"if=/dev/{new()[0]}", "of=/dev/null", "bs=1M", "count=32"], root=True)
+                mark("9.7", "pass" if rc == 0 else "fail", "" if rc == 0 else "card seen but unreadable")
+            else:
+                mark("9.7", "fail", "card not detected")
+    if want("9.8"):
+        fp = fingerprint_usb()
+        if not fp:
+            mark("9.8", "na", "no fingerprint reader")
+        else:
+            info(f"reader: {fp}")
+            user = os.environ.get("USER", "live")
+            rc, o = run(["fprintd-list", user])
+            if "No devices available" in o or rc == 127:
+                mark("9.8", "hand", "no Linux driver for this reader: test it in Windows (13.7)")
+            else:
+                say("   enrol your right index finger (swipe/press when asked), then verify it")
+                ok = interactive(["fprintd-enroll", "-f", "right-index-finger"]) == 0 and \
+                    interactive(["fprintd-verify", "-f", "right-index-finger"]) == 0
+                run(["fprintd-delete", user])
+                mark("9.8", "pass" if ok else "fail", "" if ok else "won't enrol / verify")
+    if want("9.9"):
+        rc, o = run(["pcsc_scan", "-r"], timeout=10)
+        has = re.search(r"^\s*\d+: .+", o, re.M) and "No reader" not in o
+        if not has:
+            mark("9.9", "na", "no smart card reader")
+        else:
+            info("reader: " + re.search(r"^\s*\d+: (.+)", o, re.M).group(1))
+            say(c("1;33", "   > Insert a chip card (a bank card works) within 30 s"))
+            _, o = run(["pcsc_scan"], timeout=30)
+            ok = "ATR" in o
+            mark("9.9", "pass" if ok else "fail", "" if ok else "card not read")
+    if want("9.10"):
+        drives = [b for b in glob_names("/sys/block") if b.startswith("sr")]
+        if not drives:
+            mark("9.10", "na", "no optical drive")
+        else:
+            sr = f"/dev/{drives[0]}"
+            run(["eject", sr])
+            if wait_for(lambda: int(read(f"/sys/block/{drives[0]}/size", "0") or 0) > 0, 120,
+                        "Put a disc in the tray and close it"):
+                say("   reading the whole disc (several minutes) ...")
+                rc, o = run(["dd", f"if={sr}", "of=/dev/null", "bs=2048"], root=True, timeout=1800)
+                mark("9.10", "pass" if rc == 0 else "fail", "" if rc == 0 else "read errors")
+                run(["eject", sr])
+            else:
+                mark("9.10", "fail", "disc not detected")
+    if want("9.11"):
+        mark("9.11", "hand", "dock: by hand (N/A if none)")
+
+
+# ------------------------------------------------------------ 10: storage
+
+SPEED_MIN = {"NVMe SSD": 800, "SATA SSD": 350, "hard drive": 70}
+WEAR_ATTRS = (177, 231, 233, 202, 169, 173)  # normalised value = life left
+
+
+def smart(dev):
+    o = out(["smartctl", "-j", "-x", dev], root=True, timeout=60)
+    try:
+        return json.loads(o)
+    except ValueError:
+        return {}
+
+
+def life_used(j, kind):
+    nv = j.get("nvme_smart_health_information_log")
+    if nv:
+        return nv.get("percentage_used")
+    for page in j.get("ata_device_statistics", {}).get("pages", []):
+        for row in page.get("table", []):
+            if "Percentage Used Endurance" in row.get("name", "") and "value" in row:
+                return row["value"]
+    if kind == "hard drive":
+        return None
+    for want_id in WEAR_ATTRS:
+        for a in j.get("ata_smart_attributes", {}).get("table", []):
+            if a.get("id") == want_id and 0 < a.get("value", 0) <= 100:
+                return 100 - a["value"]
+    return None
+
+
+def smart_faults(j):
+    faults = []
+    if j.get("smart_status", {}).get("passed") is False:
+        faults.append("SMART says FAILING")
+    nv = j.get("nvme_smart_health_information_log")
+    if nv:
+        if nv.get("critical_warning"):
+            faults.append(f"critical warning {nv['critical_warning']}")
+        if nv.get("media_errors"):
+            faults.append(f"{nv['media_errors']} media errors")
+        if nv.get("available_spare", 100) < nv.get("available_spare_threshold", 0):
+            faults.append("spare blocks used up")
+    for a in j.get("ata_smart_attributes", {}).get("table", []):
+        raw = a.get("raw", {}).get("value", 0)
+        if a.get("id") in (5, 187, 197, 198) and raw:
+            faults.append(f"{a.get('name', a['id'])} {raw}")
+    return faults
+
+
+def self_test(dev, nvme):
+    """Start a short self-test and wait for it: (passed or None, note)."""
+    run(["smartctl", "-t", "short", dev], root=True)
+    say("   short self-test running (about 2 minutes; Enter to stop waiting) ...")
+    end = time.time() + 600
+    while time.time() < end:
+        if enter_pressed(5):
+            return None, "self-test still running: `sudo smartctl -l selftest " + dev + "`"
+        j = smart(dev)
+        if nvme:
+            log = j.get("nvme_self_test_log", {})
+            if log.get("current_self_test_operation", {}).get("value", 0):
+                print(f"\r   {log.get('current_self_test_completion_percent', 0)}% ", end="", flush=True)
+                continue
+            table = log.get("table") or [{}]
+            res = table[0].get("self_test_result", {})
+            print()
+            return res.get("value") == 0, res.get("string", "")
+        st = j.get("ata_smart_data", {}).get("self_test", {}).get("status", {})
+        if "remaining_percent" in st:
+            print(f"\r   {100 - st['remaining_percent']}% ", end="", flush=True)
+            continue
+        table = j.get("ata_smart_self_test_log", {}).get("standard", {}).get("table") or [{}]
+        print()
+        return table[0].get("status", {}).get("passed"), table[0].get("status", {}).get("string", "")
+    return None, "self-test didn't finish in 10 minutes"
+
+
+def read_speed(dev):
+    best = 0.0
+    for _ in range(2):
+        m = re.search(r"=\s*([\d.]+) MB/sec", out(["hdparm", "-t", dev], root=True, timeout=60))
+        best = max(best, float(m.group(1)) if m else 0)
+    return best
+
+
+def sec_10():
+    head("10. Storage")
+    drives = internal_drives()
+    if not drives:
+        for i in ("10.1", "10.2", "10.3"):
+            if want(i):
+                mark(i, "fail", "no internal drive found")
+        return
+    res = {"10.1": [], "10.2": [], "10.3": []}  # item: [(result, note)] per drive
+    for n, d in enumerate(drives):
+        say(f"   /dev/{d['name']}: {d['model']}, {d['size']} {d['kind']}")
+        first, who = n == 0, f"{d['name']}: " if len(drives) > 1 else ""
+        j = smart(d["dev"])
+        if want("10.1"):
+            hours = j.get("power_on_time", {}).get("hours")
+            used = life_used(j, d["kind"])
+            if first:
+                measure("B5", hours if hours is not None else "not reported")
+                measure("B6", used if used is not None else "N/A")
+            faults = smart_faults(j) + ([] if j.get("smart_status") else ["no SMART data"])
+            res["10.1"].append(("fail", who + "; ".join(faults)) if faults else
+                               ("pass", who + f"{used}% life used" if used and used >= 50 else ""))
+        if want("10.3"):
+            mbs, least = read_speed(d["dev"]), SPEED_MIN[d["kind"]]
+            if first:
+                measure("B7", f"{mbs:.0f}")
+            res["10.3"].append(("pass", "") if mbs >= least else
+                               ("fail", who + f"{mbs:.0f} MB/s, under {least} for a {d['kind']}"))
+        if want("10.2"):
+            passed, note = self_test(d["dev"], d["kind"] == "NVMe SSD")
+            res["10.2"].append(("pass", "") if passed else ("hand" if passed is None else "fail", who + note))
+        if want("10.4") and first:
+            if d["kind"] == "NVMe SSD":
+                o = out(["nvme", "id-ctrl", "-H", d["dev"]], root=True)
+                crypto = re.search(r"Crypto Erase Supported", o) is not None
+                internal(f"10.4 wipe /dev/{d['name']} (by hand, after every test): "
+                         f"sudo nvme format {d['dev']}n1 --ses={2 if crypto else 1}")
+            else:
+                o = out(["hdparm", "-I", d["dev"]], root=True)
+                frozen = re.search(r"\s(not\s+)?frozen", o)
+                state = "unknown" if not frozen else "not frozen" if frozen.group(1) else "FROZEN: sleep and wake it first"
+                internal(f"10.4 wipe /dev/{d['name']} ({state}), by hand: sudo hdparm --user-master u "
+                         f"--security-set-pass p {d['dev']} && sudo hdparm --user-master u "
+                         f"--security-erase{'-enhanced' if 'enhanced erase' in o.lower() else ''} p {d['dev']}")
+    for item, rs in res.items():
+        if rs:
+            worst = next((r for r in ("fail", "hand", "pass") if any(x == r for x, _ in rs)))
+            mark(item, worst, "; ".join(nt for _, nt in rs if nt))
+    if want("10.4"):
+        mark("10.4", "hand", "wipe by hand: see the INTERNAL line")
+
+
+# ------------------------------------------------------------ 11: cooling
+
+def hwmon():
+    """{name: path} of /sys/class/hwmon devices."""
+    d = "/sys/class/hwmon"
+    return {read(f"{d}/{h}/name", h): f"{d}/{h}" for h in glob_names(d)}
+
+
+def cpu_temp():
+    mons = hwmon()
+    for chip, labels in (("coretemp", ("Package id 0",)), ("k10temp", ("Tctl", "Tdie")),
+                         ("zenpower", ("Tdie",)), ("thinkpad", ("CPU",))):
+        p = mons.get(chip)
+        if not p:
+            continue
+        for f in sorted(os.listdir(p)):
+            if f.endswith("_label") and read(f"{p}/{f}") in labels:
+                v = read(f"{p}/{f[:-6]}_input")
+                if v:
+                    return int(v) / 1000
+        if chip == "coretemp" and read(f"{p}/temp1_input"):
+            return int(read(f"{p}/temp1_input")) / 1000
+    for z in glob_names("/sys/class/thermal"):
+        if read(f"/sys/class/thermal/{z}/type") in ("x86_pkg_temp", "acpitz"):
+            return int(read(f"/sys/class/thermal/{z}/temp", "0")) / 1000
+    return None
+
+
+def fan_rpm():
+    for p in hwmon().values():
+        for f in sorted(os.listdir(p)):
+            if re.match(r"fan\d+_input$", f):
+                v = read(f"{p}/{f}")
+                if v and v.isdigit():
+                    return int(v)
+    return None
+
+
+def cpu_ghz():
+    fs = [int(read(f"/sys/devices/system/cpu/{c}/cpufreq/scaling_cur_freq", "0") or 0)
+          for c in glob_names("/sys/devices/system/cpu") if re.match(r"cpu\d+$", c)]
+    fs = [f for f in fs if f]
+    return sum(fs) / len(fs) / 1e6 if fs else None
+
+
+def base_ghz():
+    b = read("/sys/devices/system/cpu/cpu0/cpufreq/base_frequency")
+    if b:
+        return int(b) / 1e6
+    m = re.search(r"@\s*([\d.]+)\s*GHz", read("/proc/cpuinfo", ""))
+    return float(m.group(1)) if m else None
+
+
+def throttles():
+    n = 0
+    for c in glob_names("/sys/devices/system/cpu"):
+        v = read(f"/sys/devices/system/cpu/{c}/thermal_throttle/package_throttle_count")
+        n += int(v) if v and v.isdigit() else 0
+    return n
+
+
+def sample_line(t, total, temp, fan, ghz, extra=""):
+    print(f"\r\033[K   {int(t) // 60}:{int(t) % 60:02d}/{total // 60}:{total % 60:02d}  "
+          f"{temp or 0:5.1f} °C  fan {fan if fan is not None else '-':>5} rpm  "
+          f"{ghz or 0:4.2f} GHz {extra}", end="", flush=True)
+
+
+def sec_11():
+    head("11. Cooling and stability")
+    if "dell" in vendor().lower() and "dell_smm" not in hwmon():
+        if run(["modprobe", "dell-smm-hwmon"], root=True)[0] != 0:
+            run(["modprobe", "dell-smm-hwmon", "ignore_dmi=1"], root=True)
+        info("loaded the Dell fan driver" if "dell_smm" in hwmon() else "Dell fan driver didn't load: fan speed unknown")
+    if want("11.1", "B9"):
+        idle = 30 if QUICK else 300
+        say(f"   idle for {idle // 60 or idle} {'min' if idle >= 60 else 's'}: don't touch it ...")
+        temps, start = [], time.time()
+        while time.time() - start < idle:
+            temps.append(cpu_temp() or 0)
+            sample_line(time.time() - start, idle, temps[-1], fan_rpm(), cpu_ghz())
+            time.sleep(2)
+        print()
+        tail = temps[-15:]
+        measure("B9", f"{sum(tail) / len(tail):.0f}")
+    if not want("11.1", "11.2", "11.3", "11.4"):
+        return
+    if not have("stress-ng"):
+        mark("11.1", "fail", "stress-ng missing from the image")
+        return
+    total = 60 if QUICK else 600
+    unplug_at = None if QUICK else 480
+    say(f"   full load for {total // 60} min (stress-ng --verify)"
+        + ("" if QUICK else "; at 8:00 it asks you to unplug the charger"))
+    thr0, fan0 = throttles(), fan_rpm()
+    p = subprocess.Popen(["stress-ng", "--cpu", "0", "--cpu-method", "all", "--verify",
+                          "--timeout", f"{total}s", "--metrics-brief"],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    samples, start, asked, on_bat = [], time.time(), False, []
+    while p.poll() is None:
+        t = time.time() - start
+        temp, fan, ghz, ac = cpu_temp(), fan_rpm(), cpu_ghz(), ac_online()
+        samples.append((t, temp or 0, fan, ghz or 0, ac))
+        if unplug_at and t >= unplug_at and not asked:
+            asked = True
+            print("\n" + c("1;33", "   > Unplug the charger now (load carries on)"))
+        if asked and ac is False:
+            on_bat.append(t)
+        sample_line(t, total, temp, fan, ghz, "on battery" if ac is False else "")
+        time.sleep(2)
+    print()
+    log = p.stdout.read()
+    peak = max(s[1] for s in samples) if samples else 0
+    measure("B10", f"{peak:.0f}")
+    window = [s[3] for s in samples if (unplug_at or total) - 60 <= s[0] < (unplug_at or total)] or [s[3] for s in samples]
+    held = sum(window) / len(window) if window else 0
+    measure("B11", f"{held:.2f}")
+    errors = re.findall(r"^stress-ng: fail:.*$|failed: [1-9]", log, re.M)
+    if QUICK:
+        info(f"--quick: {total} s only, rc {p.returncode}; run `presale-test 11` for the real marks")
+        return
+    mark("11.1", "pass" if p.returncode == 0 and not errors else "fail",
+         "" if p.returncode == 0 and not errors else f"stress-ng errors (exit {p.returncode})")
+    base, thr = base_ghz(), throttles() - thr0
+    if base and held >= base * 0.9:
+        mark("11.3", "pass", f"{held:.2f} GHz held, base {base:.2f}")
+    elif base:
+        mark("11.3", "fail", f"drops to {held:.2f} GHz, base {base:.2f}" + (f", {thr} throttle events" if thr else ""))
+    else:
+        ask_mark("11.3", f"It held {held:.2f} GHz at {peak:.0f} °C. Is that steady for this CPU?",
+                 f"throttles to {held:.2f} GHz")
+    if not on_bat:
+        mark("11.4", "fail", "never ran on battery (charger not unplugged?)")
+    else:
+        survived = p.returncode == 0 and on_bat[-1] >= total - 10
+        mark("11.4", "pass" if survived else "fail", "" if survived else "unstable on battery")
+    wait_for(ac_online, 60, "Plug the charger back in")
+    say("   cooling down to 60 °C (Enter to stop waiting) ...")
+    start = time.time()
+    while time.time() - start < 300 and (cpu_temp() or 0) > 60 and not enter_pressed(2):
+        sample_line(time.time() - start, 300, cpu_temp(), fan_rpm(), cpu_ghz())
+    print()
+    fans = [s[2] for s in samples if s[2] is not None]
+    if fans:
+        info(f"fan {fan0 or 0} → {max(fans)} rpm under load → {fan_rpm()} rpm now")
+    elif "thinkpad" not in hwmon() and "dell_smm" not in hwmon():
+        info("no fan speed reading on this model: listen")
+    ask_mark("11.2", "Did the fan speed up and settle down smoothly, with no grinding or rattle?",
+             "fan noisy / grinding")
+    if (cpu_temp() or 0) > 60:
+        info(f"still {cpu_temp():.0f} °C after 5 min: check the paste and vents (14.2, 14.3)")
+
+
+# ------------------------------------------------------------ 12: sleep
+
+def sleeps():
+    v = read("/sys/power/suspend_stats/success", "0")
+    return int(v) if v.isdigit() else 0
+
+
+def after_wake():
+    """What still works after waking: [problems]."""
+    problems = []
+    time.sleep(3)
+    if any(d["type"] == "wifi" for d in nm_devices()) and not wait_for(online, 30):
+        problems.append("Wi-Fi didn't reconnect")
+    if not out(["pactl", "list", "short", "sinks"]):
+        problems.append("no sound device")
+    devs = input_devices()
+    if not any(d["props"].get("ID_INPUT_KEYBOARD") == "1" for d in devs):
+        problems.append("keyboard gone")
+    if not any(d["props"].get("ID_INPUT_TOUCHPAD") == "1" for d in devs):
+        problems.append("touchpad gone")
+    speaker_test()
+    return problems
+
+
+def sleep_once(how):
+    """how = 'key' (systemctl suspend, wake with the power button) or 'lid'."""
+    n = sleeps()
+    if how == "key":
+        wait_enter("It will sleep now; when the sleep light shows, wake it with the power button")
+        run(["systemctl", "suspend"])
+        slept = wait_for(lambda: sleeps() > n, 120)
+    else:
+        slept = wait_for(lambda: sleeps() > n, 120,
+                         "Close the lid, wait 10 s until the sleep light shows, then open it")
+    if not slept:
+        return ["didn't sleep"]
+    say("   awake; checking Wi-Fi, sound, keyboard, touchpad and playing a sound ...")
+    problems = after_wake()
+    if problems:
+        info("after waking: " + ", ".join(problems))
+    elif not ask("Screen back, keys and touchpad work, the sound played, the sleep light was right?"):
+        problems.append(input(c("1;33", "   what was wrong? ")).strip() or "not right after waking")
+    return problems
+
+
+def sec_12():
+    head("12. Sleep and lid")
+    info("sleep mode: " + (read("/sys/power/mem_sleep") or "?") + " ([brackets] = in use)")
+    lb = is_libreboot()
+    if want("12.1", "15.5"):
+        rounds = 2 if lb else 1
+        problems = []
+        for i in range(rounds):
+            if rounds > 1:
+                say(f"   sleep {i + 1} of {rounds} (Libreboot: twice)")
+            problems += sleep_once("key")
+        mark("12.1", "fail" if problems else "pass", ", ".join(dict.fromkeys(problems)))
+        if lb:
+            mark("15.5", "fail" if problems else "pass")
+    if want("12.2"):
+        problems = sleep_once("lid")
+        mark("12.2", "fail" if problems else "pass", ", ".join(problems))
+
+
+# ------------------------------------------------------------ 15: Libreboot
+
+def sec_15():
+    head("15. Libreboot firmware")
+    if not is_libreboot():
+        for i in range(1, 8):
+            if want(f"15.{i}"):
+                mark(f"15.{i}", "na")
+        info("factory firmware: cross out section 15")
+        return
+    if want("15.1"):
+        mark("15.1", "pass", dmi("bios-version"))
+    for i in ("15.2", "15.3", "15.4", "15.7"):
+        if want(i):
+            mark(i, "hand")
+    if want("15.5") and "15.5" not in S["marks"]:
+        info("15.5 comes from section 12 (two sleeps): run `presale-test 12.1`")
+    if want("15.6"):
+        card, driver = wifi_card()
+        if not card:
+            mark("15.6", "fail", "no Wi-Fi card")
+        elif driver == "ath9k":
+            mark("15.6", "pass", card)
+        else:
+            mark("15.6", "fail", f"{driver} needs proprietary firmware: fit an ath9k card (AR9462 / AR5B22)")
+
+
+# ------------------------------------------------------------ order and summary
+
+RUNNERS = [("A", sec_A), ("2", sec_2), ("3", sec_3), ("4", sec_4), ("5", sec_5), ("6", sec_6),
+           ("7", sec_7), ("8", sec_8), ("9", sec_9), ("10", sec_10), ("11", sec_11),
+           ("12", sec_12), ("15", sec_15)]
+BY_HAND = {"C": "C. Cosmetic condition", "1": "1. Exterior and build",
+           "13": "13. Operating system", "14": "14. Cleaning and servicing"}
+B_HOME = {"B1": "4.1", "B2": "4.1", "B3": "4.1", "B4": "4.3", "B5": "10.1", "B6": "10.1",
+          "B7": "10.3", "B8": "3.3", "B9": "B9", "B10": "11.1", "B11": "11.3", "B12": "5.7",
+          "B13": "8.1", "B14": "8.3"}
+WANT = None  # None = everything, else the sections and items asked for
+
+
+def want(*items):
+    if WANT is None:
+        return True
+    return any(i in WANT or i.split(".")[0] in WANT for i in items)
+
+
+def parse_targets(args):
+    """Command-line targets -> the WANT set; exits on an unknown one."""
+    wanted = set()
+    for a in args:
+        a = a.upper() if a[0].isalpha() else a
+        if a in B_HOME:
+            wanted.add(B_HOME[a])
+            wanted.add(a)
+        elif a == "A" or re.fullmatch(r"A\d+", a):
+            wanted.add("A")
+        elif a.split(".")[0] in BY_HAND:
+            sys.exit(f"presale-test: {BY_HAND[a.split('.')[0]]} is checked by hand, nothing to run")
+        elif a in TITLES or any(a == s for s, _ in RUNNERS):
+            wanted.add(a)
+        else:
+            sys.exit(f"presale-test: no such section or item: {a} (see --list)")
+    return wanted
+
+
+def summary():
+    head("Laptop Test Report: copy these onto the report")
+    say(c("1", "A. Laptop details"))
+    for k, label in DETAILS:
+        v = S["details"].get(k)
+        say(f"   {k:<4} {label:<24} " + (v if v else c("2", "by hand" if k in ("A10", "A11", "A13") else "not run")))
+    say(c("1", "B. Measurements"))
+    for k, label, unit in MEASUREMENTS:
+        v = S["measures"].get(k)
+        say(f"   {k:<4} {label:<36} " + (f"{v} {unit}".rstrip() if v is not None else
+                                         c("2", "by hand" if k == "B8" else "not run")))
+    say(c("1", "C. Cosmetic condition") + c("2", "  by hand"))
+    count = {"pass": 0, "fail": 0, "na": 0, "hand": 0, "": 0}
+    for s, title, rows in SECTIONS:
+        hand = s in BY_HAND or s == "2"  # section 2 is the BIOS: hints only
+        say(c("1", f"{s}. {title}") + (c("2", "  by hand") if hand else ""))
+        if s in BY_HAND and s != "13":
+            count["hand"] += len(rows)
+            continue
+        for i, text in enumerate(rows):
+            item = f"{s}.{i + 1}"
+            m = S["marks"].get(item)
+            if m:
+                count[m["r"]] += 1
+                sym = SYMBOL[m["r"]]
+                note = f"  — {m['note']}" if m["note"] else ""
+            else:
+                count["hand" if hand else ""] += 1
+                sym, note = c("2", "by hand" if hand else "·"), ""
+            say(f"   {item:<5} {pad(sym, 8)} {text}{note}")
+    if S["internal"]:
+        say(c("1;35", "INTERNAL (not for the report)"))
+        for line in S["internal"]:
+            say(c("35", "   " + line))
+    say(f"\n   {count['pass']} ✓   {count['fail']} ✗   {count['na']} N/A   "
+        f"{count['hand']} by hand   {count['']} not run yet"
+        + ("   (`presale-test` runs the rest)" if count[""] else ""))
+
+
+def list_targets():
+    say("Sections and items (presale-test 5 7.3 B4 runs just those):")
+    say("   A        laptop details A1-A14 (automatic)")
+    for k, label, _ in MEASUREMENTS:
+        say(f"   {k:<8} {label} (with {'11' if k == 'B9' else B_HOME[k]})")
+    for s, title, rows in SECTIONS:
+        hand = s in BY_HAND
+        say(f"   {s:<8} {title}" + (" (by hand)" if hand else ""))
+        if not hand:
+            for i, t in enumerate(rows):
+                say(f"     {s}.{i + 1:<5} {t}")
+
+
+def main():
+    global QUICK, WANT
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)  # `presale-test summary | less` and quit
+    ap = argparse.ArgumentParser(prog="presale-test", description="Laptop Test Guide v3 checks, "
+                                 "printed for the Laptop Test Report.")
+    ap.add_argument("targets", nargs="*", help="sections (5), items (7.3, B4), or 'summary'")
+    ap.add_argument("--list", action="store_true", help="list the sections and items")
+    ap.add_argument("--quick", action="store_true", help="skip the long waits")
+    ap.add_argument("--reset", action="store_true", help="forget this boot's results")
+    a = ap.parse_args()
+    if a.list:
+        return list_targets()
+    if a.reset:
+        shutil.rmtree(STATE_DIR, ignore_errors=True)
+        say("results forgotten")
+        if not a.targets:
+            return
+    os.makedirs(STATE_DIR, exist_ok=True)
+    load()
+    if a.targets == ["summary"]:
+        return summary()
+    QUICK = a.quick
+    WANT = parse_targets(a.targets) if a.targets else None
+    if os.geteuid() != 0 and run(["sudo", "-n", "true"], check_tool=False)[0] != 0:
+        sys.exit("presale-test needs passwordless sudo (the live image's user has it)")
+    say(c("1", f"presale-test on {'Wayland' if WAYLAND else 'X11'}: "
+          f"{'everything' if WANT is None else ' '.join(a.targets)}"
+          + (" (quick)" if QUICK else "")))
+    if WANT is None:
+        info("by hand first: C, 1 and 2 (BIOS), Memtest86+ (3.3, B8); 13 and 14 at the end")
+    try:
+        for sec, fn in RUNNERS:
+            if WANT is None or sec in WANT or any(w.split(".")[0] == sec for w in WANT) \
+                    or (sec == "11" and "B9" in WANT):
+                fn()
+    except KeyboardInterrupt:
+        print()
+        info("stopped; results so far are kept")
+    summary()
+
+
+if __name__ == "__main__":
+    main()

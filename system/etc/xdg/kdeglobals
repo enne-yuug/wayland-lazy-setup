@@ -1,0 +1,123 @@
+# kdeglobals: the look of KDE/Qt apps (Dolphin, Super+E) outside Plasma, read
+# through QT_QPA_PLATFORMTHEME=kde (~/.zprofile). System-wide, so Dolphin's
+# own settings go to ~/.config/kdeglobals and never into this repo.
+#
+# These are the Monokai defaults. ~/.local/bin/wallpaper writes the
+# wallpaper's colours into ~/.config/kdeglobals's [Colors:*] groups on top
+# (the same roles as here) and tells open Dolphin windows to recolour.
+# Breeze widgets, Papirus-Dark icons, GoMono Nerd Font. "Open terminal
+# here" (Shift+F4) opens foot.
+
+[General]
+ColorScheme=LazyMonokai
+AccentColor=40,200,64
+font=GoMono Nerd Font,10
+fixed=GoMono Nerd Font,10
+menuFont=GoMono Nerd Font,10
+toolBarFont=GoMono Nerd Font,10
+smallestReadableFont=GoMono Nerd Font,8
+TerminalApplication=foot
+
+[KDE]
+widgetStyle=Breeze
+
+[Icons]
+Theme=Papirus-Dark
+
+[Colors:Window]
+BackgroundNormal=39,40,34
+BackgroundAlternate=56,57,52
+ForegroundNormal=248,248,242
+ForegroundInactive=144,144,138
+ForegroundActive=40,200,64
+ForegroundLink=102,217,239
+ForegroundVisited=174,129,255
+ForegroundNegative=249,38,114
+ForegroundNeutral=230,219,116
+ForegroundPositive=166,226,46
+DecorationFocus=40,200,64
+DecorationHover=40,200,64
+
+[Colors:View]
+BackgroundNormal=39,40,34
+BackgroundAlternate=56,57,52
+ForegroundNormal=248,248,242
+ForegroundInactive=144,144,138
+ForegroundActive=40,200,64
+ForegroundLink=102,217,239
+ForegroundVisited=174,129,255
+ForegroundNegative=249,38,114
+ForegroundNeutral=230,219,116
+ForegroundPositive=166,226,46
+DecorationFocus=40,200,64
+DecorationHover=40,200,64
+
+[Colors:Header]
+BackgroundNormal=39,40,34
+BackgroundAlternate=56,57,52
+ForegroundNormal=248,248,242
+ForegroundInactive=144,144,138
+ForegroundActive=40,200,64
+ForegroundLink=102,217,239
+ForegroundVisited=174,129,255
+ForegroundNegative=249,38,114
+ForegroundNeutral=230,219,116
+ForegroundPositive=166,226,46
+DecorationFocus=40,200,64
+DecorationHover=40,200,64
+
+[Colors:Button]
+BackgroundNormal=56,57,52
+BackgroundAlternate=39,40,34
+ForegroundNormal=248,248,242
+ForegroundInactive=144,144,138
+ForegroundActive=40,200,64
+ForegroundLink=102,217,239
+ForegroundVisited=174,129,255
+ForegroundNegative=249,38,114
+ForegroundNeutral=230,219,116
+ForegroundPositive=166,226,46
+DecorationFocus=40,200,64
+DecorationHover=40,200,64
+
+[Colors:Tooltip]
+BackgroundNormal=56,57,52
+BackgroundAlternate=39,40,34
+ForegroundNormal=248,248,242
+ForegroundInactive=144,144,138
+ForegroundActive=40,200,64
+ForegroundLink=102,217,239
+ForegroundVisited=174,129,255
+ForegroundNegative=249,38,114
+ForegroundNeutral=230,219,116
+ForegroundPositive=166,226,46
+DecorationFocus=40,200,64
+DecorationHover=40,200,64
+
+[Colors:Complementary]
+BackgroundNormal=39,40,34
+BackgroundAlternate=56,57,52
+ForegroundNormal=248,248,242
+ForegroundInactive=144,144,138
+ForegroundActive=40,200,64
+ForegroundLink=102,217,239
+ForegroundVisited=174,129,255
+ForegroundNegative=249,38,114
+ForegroundNeutral=230,219,116
+ForegroundPositive=166,226,46
+DecorationFocus=40,200,64
+DecorationHover=40,200,64
+
+[Colors:Selection]
+BackgroundNormal=40,200,64
+BackgroundAlternate=40,200,64
+ForegroundNormal=39,40,34
+ForegroundInactive=39,40,34
+ForegroundActive=39,40,34
+ForegroundLink=102,217,239
+ForegroundVisited=174,129,255
+ForegroundNegative=249,38,114
+ForegroundNeutral=230,219,116
+ForegroundPositive=166,226,46
+DecorationFocus=40,200,64
+DecorationHover=40,200,64
