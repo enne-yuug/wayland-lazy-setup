@@ -39,7 +39,7 @@ static const char *fonts[]                 = { "GoMono Nerd Font:size=10", "mono
 static uint32_t colors[][3]                = {
 	/*               fg          bg          border (unused) */
 	[SchemeNorm] = { 0xF8F8F2ff, 0x272822d9, 0 }, /* WHITE on BAR_COLOR at 85% (sketchybar 0xe6, 90%) */
-	[SchemeSel]  = { 0xF8F8F2ff, 0x28C840e6, 0 }, /* active workspace: full-height MACOS_GREEN at 90%, like the bar; WHITE on it */
+	[SchemeSel]  = { 0xF8F8F2ff, 0x28C8409e, 0 }, /* active workspace: full-height MACOS_GREEN at 62%, a little of the bar's dark glass showing through so it reads as part of the bar, pressed in (bar_inset below); WHITE on it */
 };
 /* The bar's background and bordercolor follow the wallpaper; text stays
  * Monokai and the two greens MACOS_GREEN, as on the Mac: ~/.local/bin/wallpaper writes this file, relative to
@@ -69,6 +69,17 @@ static const float bar_shadow_color[]      = COLOR(0x00000080);
  * by the middle, black shade from the middle down, black bottom edge.
  * All 0 makes the bar flat */
 static const float bar_bevel[]             = { 0.10f, 0.04f, 0.07f, 0.20f };
+/* the active workspace (and one asking for attention) pressed into the bar
+ * (patches/16-inset.diff): the shadow the bar's top edge casts down into it,
+ * bar_inset_depth pixels deep, and its sides cast inwards, bar_inset_side
+ * wide; and over its bottom bar_inset_fade pixels it fades back into the
+ * bar's colour, so it sinks into the bar rather than ending in an edge of
+ * its own. Opacities 0..1 of the top and side shadows and of the bar's
+ * colour at the very bottom (1: the bar's own). All 0 makes it flat */
+static const int bar_inset_depth           = 4;
+static const int bar_inset_side            = 3;
+static const int bar_inset_fade            = 9;
+static const float bar_inset[]             = { 0.30f, 0.35f, 0.85f };
 /* blur behind translucent windows and the bar (Ghostty background-blur = 10,
  * sketchybar blur_radius = 20). Tiled windows and the bar reuse one cached
  * blur of the wallpaper; floating ones blur live. 0 passes disables it.

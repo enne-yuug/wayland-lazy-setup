@@ -114,7 +114,7 @@ colors() {
 			# the bar colour at 38% (like 0x27282260 in config.h)
 			printf "bar-bg        %sd9\n", bg >dwl
 			printf "bar-fg        %sff\n", fg >dwl
-			printf "sel-bg        %se6\n", "#28c840" >dwl # 90%
+			printf "sel-bg        %s9e\n", "#28c840" >dwl # 62%: some of the bar shows through, pressed in (config.h bar_inset)
 			printf "sel-fg        %sff\n", fg >dwl
 			printf "border-focus  %se6\n", "#28c840" >dwl # 90%
 			printf "border-normal %s60\n", bg >dwl

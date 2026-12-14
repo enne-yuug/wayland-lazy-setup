@@ -1,0 +1,138 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Sun, 13 Dec 2026 21:28:55 +0000
+Subject: [PATCH 16/16] inset: press the active workspace into the bar
+
+Its MACOS_GREEN fill, laid flat on the bar, read as something stuck on
+top of it. Now the bar's top edge casts a shadow down into it and its
+sides cast narrower ones inwards, and over its bottom few pixels it
+fades back into the bar's own (themed) colour, so it sinks into the bar
+instead of ending in a hard edge of its own, which made it look like it
+floated above the bar. A workspace asking for attention gets the same.
+config.h: bar_inset_depth, bar_inset_side, bar_inset_fade, bar_inset
+(the three opacities; all 0 makes it flat).
+
+Its fill is translucent enough now (config.h, 62%) that drwl_text's
+subpixel path, which copies text in at the background's alpha, would
+fade the number: it's drawn with greyscale antialiasing, whose glyphs
+keep their own alpha.
+---
+ dwl.c | 73 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 71 insertions(+), 2 deletions(-)
+
+diff --git a/dwl.c b/dwl.c
+index 8c2016c..77b4c34 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -326,6 +326,7 @@ static bool bufdatabegin(struct wlr_buffer *buffer, uint32_t flags,
+ 		void **data, uint32_t *format, size_t *stride);
+ static void bufdataend(struct wlr_buffer *buffer);
+ static void barbevel(Monitor *m);
++static void barinset(Monitor *m, int x, int w);
+ static Buffer *bufmon(Monitor *m);
+ static void bufrelease(struct wl_listener *listener, void *data);
+ static void buttonpress(struct wl_listener *listener, void *data);
+@@ -957,6 +958,63 @@ barbevel(Monitor *m)
+ 	pixman_image_unref(g);
+ }
+ 
++void
++barinset(Monitor *m, int x, int w)
++{
++	/* The active workspace pressed into the bar rather than laid on it:
++	 * with light from above, the bar's top edge casts a shadow down into
++	 * it and its sides a narrower one inwards, and towards the bottom it
++	 * fades back into the bar's own colour, so it sinks into the bar
++	 * instead of ending in an edge of its own (which reads as floating). */
++	int h = m->b.height, sc = MAX(1, (int)roundf(m->b.scale));
++	int depth = MIN(h / 2, bar_inset_depth * sc), side = MIN(w / 4, bar_inset_side * sc);
++	int fade = MIN(h / 3, bar_inset_fade * sc);
++	uint32_t bg = colors[SchemeNorm][ColBg]; /* the bar's, themed */
++	pixman_gradient_stop_t top[] = {
++		{ 0, { 0, 0, 0, (uint16_t)(bar_inset[0] * 0xffff) } },
++		{ pixman_int_to_fixed(1), { 0, 0, 0, 0 } },
++	}, edge[] = {
++		{ 0, { 0, 0, 0, (uint16_t)(bar_inset[1] * 0xffff) } },
++		{ pixman_int_to_fixed(1), { 0, 0, 0, 0 } },
++	}, bottom[] = { /* stop colours are not premultiplied */
++		{ 0, { ((bg >> 24) & 0xff) * 0x101, ((bg >> 16) & 0xff) * 0x101,
++				((bg >> 8) & 0xff) * 0x101, 0 } },
++		{ pixman_int_to_fixed(1), { ((bg >> 24) & 0xff) * 0x101, ((bg >> 16) & 0xff) * 0x101,
++				((bg >> 8) & 0xff) * 0x101, (uint16_t)((bg & 0xff) * 0x101 * bar_inset[2]) } },
++	};
++	pixman_point_fixed_t p1, p2;
++	pixman_image_t *g;
++
++	/* down from the top edge */
++	p1 = (pixman_point_fixed_t){ 0, 0 };
++	p2 = (pixman_point_fixed_t){ 0, pixman_int_to_fixed(depth) };
++	if (depth > 0 && (g = pixman_image_create_linear_gradient(&p1, &p2, top, LENGTH(top)))) {
++		pixman_image_composite32(PIXMAN_OP_OVER, g, NULL, m->drw->image,
++				0, 0, 0, 0, x, 0, w, depth);
++		pixman_image_unref(g);
++	}
++	/* in from each side */
++	for (int i = 0; side > 0 && i < 2; i++) {
++		int at = i ? x + w : x;
++		p1 = (pixman_point_fixed_t){ pixman_int_to_fixed(at), 0 };
++		p2 = (pixman_point_fixed_t){ pixman_int_to_fixed(i ? at - side : at + side), 0 };
++		if (!(g = pixman_image_create_linear_gradient(&p1, &p2, edge, LENGTH(edge))))
++			continue;
++		pixman_image_composite32(PIXMAN_OP_OVER, g, NULL, m->drw->image,
++				i ? at - side : at, 0, 0, 0, i ? at - side : at, 0, side, h);
++		pixman_image_unref(g);
++	}
++	/* back into the bar along the bottom */
++	p1 = (pixman_point_fixed_t){ 0, pixman_int_to_fixed(h - fade) };
++	p2 = (pixman_point_fixed_t){ 0, pixman_int_to_fixed(h) };
++	if (fade > 0 && bar_inset[2] > 0
++			&& (g = pixman_image_create_linear_gradient(&p1, &p2, bottom, LENGTH(bottom)))) {
++		pixman_image_composite32(PIXMAN_OP_OVER, g, NULL, m->drw->image,
++				0, h - fade, 0, 0, x, h - fade, w, fade);
++		pixman_image_unref(g);
++	}
++}
++
+ Buffer *
+ bufmon(Monitor *m)
+ {
+@@ -2057,13 +2115,15 @@ drawbar(Monitor *m)
+ 	/* Like the Mac's sketchybar: one flat bar, workspaces on the left,
+ 	 * status items on the right, no layout symbol or window title. Only
+ 	 * occupied or selected workspaces are shown; otherwise as stock dwm: the
+-	 * selected one highlighted the full bar height. A workspace asking for
++	 * selected one highlighted the full bar height, pressed into the bar
++	 * (barinset()). A workspace asking for
+ 	 * attention (a link opened in the browser there) is filled with
+ 	 * urgentcolor instead, at the selected one's opacity so the blur still
+ 	 * shows through, until one of its windows is focused. */
+ 	int x, w;
+ 	static uint32_t urgscheme[3]; /* drwl keeps the pointer */
+-	uint32_t i, occ, urg;
++	uint32_t i, occ, urg, pressed;
++	enum fcft_subpixel subpixel;
+ 	Buffer *buf;
+ 
+ 	if (!m->scene_buffer->node.enabled || !m->b.width || !(buf = bufmon(m)))
+@@ -2088,9 +2148,18 @@ drawbar(Monitor *m)
+ 		if (!TAGSHOWN(m, occ, i))
+ 			continue;
+ 		w = TEXTW(m, tags[i]);
++		pressed = ((urg | m->tagset[m->seltags]) >> i) & 1;
+ 		drwl_setscheme(m->drw, (urg >> i) & 1 ? urgscheme
+ 				: colors[(m->tagset[m->seltags] >> i) & 1 ? SchemeSel : SchemeNorm]);
++		/* its translucent fill would fade subpixel text to its own opacity
++		 * (drwl_text): greyscale glyphs keep their alpha, so stay solid */
++		subpixel = m->drw->subpixel;
++		if (pressed)
++			m->drw->subpixel = FCFT_SUBPIXEL_NONE;
+ 		drwl_text(m->drw, x, 0, w, m->b.height, m->lrpad / 2, tags[i], 0);
++		m->drw->subpixel = subpixel;
++		if (pressed)
++			barinset(m, x, w);
+ 		x += w;
+ 	}
+ 
+-- 
+2.56.1
+
