@@ -5,3 +5,6 @@ vim.opt.swapfile = true
 vim.opt.directory = vim.fn.stdpath("data") .. "/swap//"
 vim.opt.undofile = true
 vim.opt.undodir = vim.fn.stdpath("data") .. "/undo"
+-- How long a j waits for the k of jk (keymaps.lua) before it shows up, and
+-- other key sequences for their next key: LazyVim's 300ms felt slow
+vim.opt.timeoutlen = 30
