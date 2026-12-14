@@ -153,6 +153,7 @@ The x11 session took one long conversation, mostly spent working things out. Eve
   - `lua/plugins/flutter.lua`: `local term = vim.fn.has("mac") == 1 and "ghostty" or "st"`. **Use `"foot"` here.**
 - **`~/.zshrc` + `~/.p10k.zsh`:** take x11's `home/.zshrc` and `home/.p10k.zsh` as they are.
 - **Keyboard:** the machine's own layout (`localectl`, `/etc/vconsole.conf`), `gb` if unset; `dwl-session` passes it to xkbcommon as `XKB_DEFAULT_*`. Changed 10 Dec 2026 from a fixed `pl`, which was wrong on the UK ThinkPad.
+- **Trackpad:** tap-to-click on (10 Dec 2026; the Mac has it off).
 - **Mouse and touchpad:** natural scrolling on touchpads only, flat acceleration for mice, adaptive for TrackPoints.
 - **Desktop background:** `#1f201b` behind the gaps (nvim's panel colour); dwl's `rootcolor`.
 

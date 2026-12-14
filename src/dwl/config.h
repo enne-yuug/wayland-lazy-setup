@@ -101,9 +101,8 @@ static const struct xkb_rule_names xkb_rules = {
 static const int repeat_rate = 25;
 static const int repeat_delay = 600;
 
-/* Trackpad: tap-to-click off (the Mac has Clicking = 0), natural scrolling
- * as macOS does by default */
-static const int tap_to_click = 0;
+/* Trackpad: tap-to-click on, natural scrolling as macOS does by default */
+static const int tap_to_click = 1;
 static const int tap_and_drag = 1;
 static const int drag_lock = 1;
 static const int natural_scrolling = 1; /* touchpads only; mice keep the classic direction */
