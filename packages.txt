@@ -63,6 +63,8 @@ pipewire-pulse
 pipewire-alsa
 wireplumber
 libpulse
+# Intel DSP (SOF) firmware: laptops with digital mics (8th gen+) have no sound card without it
+sof-firmware
 
 # --- network
 networkmanager
