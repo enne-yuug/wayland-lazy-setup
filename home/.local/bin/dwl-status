@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # dwl-status: the right half of the dwl bar, laid out like the Mac's
-# sketchybar (~/.config/sketchybar): VOLUME, BATTERY, DATE, TIME.
+# sketchybar (~/.config/sketchybar): VOLUME, BATTERY, DATE, TIME, with
+# NETWORK in front (not on the Mac's bar).
 #
 # It prints a line whenever the status changes; dwl reads them on its stdin
 # and draws the latest as its status text (~/.zprofile connects the two).
@@ -11,7 +12,8 @@
 #   dwl-status --once   print one status line and exit (for debugging)
 #
 # Volume updates the moment it changes (pactl subscribe), like sketchybar's
-# volume_change event; the rest is polled.
+# volume_change event, and so does the network (nmcli monitor); the rest is
+# polled.
 
 set -u
 
@@ -30,6 +32,36 @@ item() {
 		printf '^f%d^^c%s^%s^d^^f%d^' "$PAD" "$2" "$1" "$PAD"
 	else
 		printf '^f%d^%s^f%d^' "$PAD" "$1" "$PAD"
+	fi
+}
+
+# "NETWORK: <wifi name>", "NETWORK: WIRED" (ethernet wins when both are
+# up), yellow "NETWORK: CONNECTING", red "NETWORK: OFFLINE". From
+# NetworkManager; no item without it. The wifi name is NetworkManager's
+# connection name, which is the network's SSID unless renamed.
+network() {
+	local line type state conn wifi= busy=0
+	command -v nmcli >/dev/null || return 0
+	while IFS= read -r line; do
+		# TYPE:STATE:CONNECTION; only the name can hold an (escaped) colon
+		type=${line%%:*} line=${line#*:}
+		state=${line%%:*} conn=${line#*:}
+		conn=${conn//\\:/:} conn=${conn//\\\\/\\}
+		case $type:$state in
+		ethernet:connected*)
+			item "NETWORK: WIRED"
+			return
+			;;
+		wifi:connected*) [[ -n $wifi ]] || wifi=$conn ;;
+		ethernet:connecting* | wifi:connecting*) busy=1 ;;
+		esac
+	done < <(nmcli -t -f TYPE,STATE,CONNECTION device 2>/dev/null)
+	if [[ -n $wifi ]]; then
+		item "NETWORK: ${wifi//^/}" # ^ would start bar markup
+	elif ((busy)); then
+		item "NETWORK: CONNECTING" "$YELLOW"
+	else
+		item "NETWORK: OFFLINE" "$RED"
 	fi
 }
 
@@ -96,7 +128,7 @@ status() {
 	local date time
 	printf -v date '%(%A %d %B %Y)T' -1 # plugins/date.sh
 	printf -v time '%(%H:%M)T' -1       # plugins/clock.sh
-	printf '%s%s%s%s' "$(volume)" "$(battery)" "$(item "DATE: $date")" "$(item "TIME: $time")"
+	printf '%s%s%s%s%s' "$(network)" "$(volume)" "$(battery)" "$(item "DATE: $date")" "$(item "TIME: $time")"
 }
 
 if [[ ${1:-} == --once ]]; then
@@ -121,7 +153,20 @@ if command -v pactl >/dev/null; then
 	) &
 	watcher=$!
 fi
-trap '[[ -n $watcher ]] && pkill -P "$watcher"; [[ -n $watcher ]] && kill "$watcher"' EXIT
+netwatcher=
+if command -v nmcli >/dev/null; then
+	(
+		while :; do
+			# a line per change of a device's state or connection
+			nmcli monitor 2>/dev/null | while read -r _; do
+				kill -USR1 $$ 2>/dev/null
+			done
+			sleep 5 # NetworkManager restarting; watch again
+		done
+	) &
+	netwatcher=$!
+fi
+trap 'for w in $watcher $netwatcher; do pkill -P "$w"; kill "$w"; done' EXIT
 # When dwl is gone, a write fails and we exit, which stops the watcher too
 # (SIGPIPE would kill us without running the EXIT trap). Set after starting
 # the watcher, which would inherit it.
