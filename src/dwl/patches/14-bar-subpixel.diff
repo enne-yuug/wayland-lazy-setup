@@ -1,0 +1,106 @@
+diff --git a/drwl.h b/drwl.h
+index 21afd21..82803cb 100644
+--- a/drwl.h
++++ b/drwl.h
+@@ -42,6 +42,7 @@ typedef struct {
+ 	Img *image;
+ 	Fnt *font;
+ 	uint32_t *scheme;
++	enum fcft_subpixel subpixel; /* the output's, for text on an opaque background */
+ } Drwl;
+ 
+ #define UTF8_ACCEPT 0
+@@ -197,7 +198,13 @@ drwl_text(Drwl *drwl,
+ 	pixman_image_t *fg_pix = NULL;
+ 	int noellipsis = 0;
+ 	const struct fcft_glyph *glyph, *eg = NULL;
+-	int fcft_subpixel_mode = FCFT_SUBPIXEL_DEFAULT;
++	enum fcft_subpixel fcft_subpixel_mode = drwl ? drwl->subpixel : FCFT_SUBPIXEL_NONE;
++	/* Subpixel glyphs have no alpha of their own, so on a translucent
++	 * background they'd leave opaque boxes: draw such text on an opaque
++	 * copy of the background, then copy it in at the background's alpha. */
++	Img *dst = NULL, *tmp = NULL;
++	int x0 = x, y0 = y, w0 = w;
++	uint32_t bg = 0;
+ 
+ 	if (!drwl || (render && (!drwl->scheme || !w || !drwl->image)) || !text || !drwl->font)
+ 		return 0;
+@@ -210,13 +217,24 @@ drwl_text(Drwl *drwl,
+ 
+ 		drwl_rect(drwl, x, y, w, h, 1, !invert);
+ 
++		bg = drwl->scheme[invert ? ColFg : ColBg];
++		if (fcft_subpixel_mode != FCFT_SUBPIXEL_NONE && (bg & 0xFF) != 0xFF) {
++			pixman_color_t opaque = convert_color(bg | 0xFF);
++			if ((tmp = pixman_image_create_bits(PIXMAN_a8r8g8b8, w, h, NULL, 0))) {
++				pixman_image_fill_rectangles(PIXMAN_OP_SRC, tmp, &opaque, 1,
++						&(pixman_rectangle16_t){ 0, 0, w, h });
++				dst = drwl->image;
++				drwl->image = tmp;
++				x = y = 0;
++			} else {
++				fcft_subpixel_mode = FCFT_SUBPIXEL_NONE;
++			}
++		}
++
+ 		x += lpad;
+ 		w -= lpad;
+ 	}
+ 
+-	if (render && (drwl->scheme[ColBg] & 0xFF) != 0xFF)
+-		fcft_subpixel_mode = FCFT_SUBPIXEL_NONE;
+-
+ 	if (render)
+ 		eg = fcft_rasterize_char_utf32(drwl->font, 0x2026 /* … */, fcft_subpixel_mode);
+ 
+@@ -276,6 +294,17 @@ drwl_text(Drwl *drwl,
+ 	if (render)
+ 		pixman_image_unref(fg_pix);
+ 
++	if (tmp) {
++		pixman_color_t a = { 0, 0, 0, (bg & 0xFF) * 0x101 };
++		pixman_image_t *mask = pixman_image_create_solid_fill(&a);
++		drwl->image = dst;
++		pixman_image_composite32(PIXMAN_OP_SRC, tmp, mask, dst,
++				0, 0, 0, 0, x0, y0, w0, h);
++		pixman_image_unref(mask);
++		pixman_image_unref(tmp);
++		return x0 + x + w;
++	}
++
+ 	return x + (render ? w : 0);
+ }
+ 
+diff --git a/dwl.c b/dwl.c
+index 4789593..811b305 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -4258,6 +4258,20 @@ updatebackdrop(Monitor *m)
+ 		layerfx(old);
+ }
+ 
++static enum fcft_subpixel
++barsubpixel(enum wl_output_subpixel s)
++{
++	/* The bar's text gets the output's subpixel order. Laptop panels mostly
++	 * report none (unknown), and are mostly RGB stripes: take that. */
++	switch (s) {
++	case WL_OUTPUT_SUBPIXEL_NONE:           return FCFT_SUBPIXEL_NONE;
++	case WL_OUTPUT_SUBPIXEL_HORIZONTAL_BGR: return FCFT_SUBPIXEL_HORIZONTAL_BGR;
++	case WL_OUTPUT_SUBPIXEL_VERTICAL_RGB:   return FCFT_SUBPIXEL_VERTICAL_RGB;
++	case WL_OUTPUT_SUBPIXEL_VERTICAL_BGR:   return FCFT_SUBPIXEL_VERTICAL_BGR;
++	default:                                return FCFT_SUBPIXEL_HORIZONTAL_RGB;
++	}
++}
++
+ void
+ updatebar(Monitor *m)
+ {
+@@ -4291,6 +4305,7 @@ updatebar(Monitor *m)
+ 		die("Could not load font");
+ 
+ 	m->b.scale = m->wlr_output->scale;
++	m->drw->subpixel = barsubpixel(m->wlr_output->subpixel);
+ 	m->lrpad = m->drw->font->height;
+ 	m->b.height = MAX(m->drw->font->height + 2, (int)roundf(barheight * m->b.scale));
+ 	m->b.real_height = (int)roundf((float)m->b.height / m->b.scale);
