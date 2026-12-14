@@ -3,9 +3,10 @@ From: wayland-lazy-setup <noreply@localhost>
 Date: Mon, 7 Dec 2026 18:46:30 +0000
 Subject: [PATCH 8/8] layer effects: the launcher looks like the bar
 
-Layer surfaces above the windows (the launcher, rofi) get the cached
-blur of the background layer behind them, the same blur as the bar, so
-a launcher drawn in the bar's translucent colours looks like the bar.
+Layer surfaces above the windows (the launcher, rofi) get a live blur
+of whatever is behind them, windows included, so a launcher drawn in
+the bar's translucent colours sits on top of the open windows like
+frosted glass instead of hiding them behind the bare wallpaper.
 Those that lie along the bar's screen edge the way the bar does
 (anchored to it and both sides) get the bar's corners; the rest, like a
 centred launcher, get the windows' rounded corners.
@@ -57,7 +58,7 @@ index 0aee9a5..fa9874f 100644
  	l->scene = l->scene_layer->tree;
 +	/* see layerfx() */
 +	l->blur = wlr_scene_blur_create(l->scene, 0, 0);
-+	wlr_scene_blur_set_should_only_blur_bottom_layer(l->blur, 1);
++	wlr_scene_blur_set_should_only_blur_bottom_layer(l->blur, 0);
 +	wlr_scene_node_lower_to_bottom(&l->blur->node);
  	l->popups = surface->data = wlr_scene_tree_create(layer_surface->current.layer
  			< ZWLR_LAYER_SHELL_V1_LAYER_TOP ? layers[LyrTop] : scene_layer);
@@ -69,9 +70,9 @@ index 0aee9a5..fa9874f 100644
 +void
 +layerfx(LayerSurface *l)
 +{
-+	/* Layer surfaces above the windows (rofi) get the bar's look: the
-+	 * cached blur of the background layer behind them, so a translucent
-+	 * one looks like the bar; the bar's corners if they lie along the
++	/* Layer surfaces above the windows (rofi) get the bar's look: a live
++	 * blur of what's behind them, windows too, so a translucent one looks
++	 * like the bar over them; the bar's corners if they lie along the
 +	 * bar's screen edge the way the bar does, else the windows' corners */
 +	struct wlr_layer_surface_v1_state *s = &l->layer_surface->current;
 +	struct wlr_surface *surface = l->layer_surface->surface;
