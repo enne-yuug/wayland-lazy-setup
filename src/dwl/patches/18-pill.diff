@@ -1,0 +1,266 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Mon, 14 Dec 2026 15:00:00 +0000
+Subject: [PATCH 18/18] pill: the active workspace as a pill, pressed into the bar
+
+As on the Mac's sketchybar: the active workspace (and one asking for
+attention) is a pill, bar_pill_height high and centred on the bar,
+instead of a highlight the full height of the bar. It keeps 16-inset's
+look, now following the pill's curve: its upper edge casts a shadow
+down into it, its round ends a narrower one inwards, and its bottom
+fades back into the bar's colour. barpill() draws it pixel by pixel
+from the distance to its edge, antialiased, replacing barinset().
+Each workspace's cell is as wide as its pill plus the margin before it
+(TAGW), in drawbar() and buttonpress() alike. The number goes on a clear
+cell laid over the pill, as drwl_text fills its box first.
+config.h: bar_pill_height, bar_pill_padx
+---
+diff --git a/dwl.c b/dwl.c
+index 2adeac8..04e0399 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -92,6 +92,13 @@
+ #define TAGMASK                 ((1u << LENGTH(tags)) - 1)
+ #define LISTEN(E, L, H)         wl_signal_add((E), ((L)->notify = (H), (L)))
+ #define TEXTW(M, X)             ((int)drwl_font_getwidth((M)->drw, (X)) + (M)->lrpad)
++/* the active workspace's pill (barpill()): bar_pill_height high, centred,
++ * the number plus bar_pill_padx each side wide; a cell is the pill and the
++ * margin before it, which matches the pill's margin above and below */
++#define PILLH(M)                MIN((M)->b.height, (int)roundf(bar_pill_height * (M)->b.scale))
++#define PILLM(M)                (((M)->b.height - PILLH(M)) / 2)
++#define PILLW(M, X)             MAX(PILLH(M), TEXTW(M, X) + 2 * (int)roundf(bar_pill_padx * (M)->b.scale))
++#define TAGW(M, X)              (PILLM(M) + PILLW(M, X))
+ #define TAGSHOWN(M, OCC, I)     ((((OCC) | (M)->tagset[(M)->seltags]) >> (I)) & 1)
+ 
+ /* enums */
+@@ -326,7 +333,8 @@ static bool bufdatabegin(struct wlr_buffer *buffer, uint32_t flags,
+ 		void **data, uint32_t *format, size_t *stride);
+ static void bufdataend(struct wlr_buffer *buffer);
+ static void barbevel(Monitor *m);
+-static void barinset(Monitor *m, int x, int w);
++static void barpill(pixman_image_t *dst, int x, int y, int w, int h,
++		uint32_t fill, uint32_t bar, int sc);
+ static Buffer *bufmon(Monitor *m);
+ static void bufrelease(struct wl_listener *listener, void *data);
+ static void buttonpress(struct wl_listener *listener, void *data);
+@@ -963,60 +971,74 @@ barbevel(Monitor *m)
+ }
+ 
+ void
+-barinset(Monitor *m, int x, int w)
+-{
+-	/* The active workspace pressed into the bar rather than laid on it:
+-	 * with light from above, the bar's top edge casts a shadow down into
+-	 * it and its sides a narrower one inwards, and towards the bottom it
+-	 * fades back into the bar's own colour, so it sinks into the bar
+-	 * instead of ending in an edge of its own (which reads as floating). */
+-	int h = m->b.height, sc = MAX(1, (int)roundf(m->b.scale));
+-	int depth = MIN(h / 2, bar_inset_depth * sc), side = MIN(w / 4, bar_inset_side * sc);
+-	int fade = MIN(h / 3, bar_inset_fade * sc);
+-	uint32_t bg = colors[SchemeNorm][ColBg]; /* the bar's, themed */
+-	pixman_gradient_stop_t top[] = {
+-		{ 0, { 0, 0, 0, (uint16_t)(bar_inset[0] * 0xffff) } },
+-		{ pixman_int_to_fixed(1), { 0, 0, 0, 0 } },
+-	}, edge[] = {
+-		{ 0, { 0, 0, 0, (uint16_t)(bar_inset[1] * 0xffff) } },
+-		{ pixman_int_to_fixed(1), { 0, 0, 0, 0 } },
+-	}, bottom[] = { /* stop colours are not premultiplied */
+-		{ 0, { ((bg >> 24) & 0xff) * 0x101, ((bg >> 16) & 0xff) * 0x101,
+-				((bg >> 8) & 0xff) * 0x101, 0 } },
+-		{ pixman_int_to_fixed(1), { ((bg >> 24) & 0xff) * 0x101, ((bg >> 16) & 0xff) * 0x101,
+-				((bg >> 8) & 0xff) * 0x101, (uint16_t)((bg & 0xff) * 0x101 * bar_inset[2]) } },
+-	};
+-	pixman_point_fixed_t p1, p2;
+-	pixman_image_t *g;
++barpill(pixman_image_t *dst, int x, int y, int w, int h,
++		uint32_t fill, uint32_t bar, int sc)
++{
++	/* The active workspace: a pill (a rectangle with fully round ends, as
++	 * on the Mac's sketchybar) of fill, RRGGBBAA, pressed into the bar
++	 * rather than laid on it. With light from above, its upper edge casts
++	 * a shadow down into it, bar_inset_depth deep, its ends a narrower one
++	 * inwards, bar_inset_side, both following the curve; and over its
++	 * bottom bar_inset_fade pixels it fades back into the bar's colour,
++	 * so it sinks into the bar instead of sitting on it. Drawn pixel by
++	 * pixel from the distance to its edge, antialiased; a pill is small. */
++	double r = h / 2.0, depth = bar_inset_depth * sc, side = bar_inset_side * sc;
++	double fade = MIN(h / 3, bar_inset_fade * sc);
++	double fa = (fill & 0xff) / 255.0, ba = (bar & 0xff) / 255.0 * bar_inset[2];
++	double fc[3], bc[3];
++	uint32_t *px;
++	pixman_image_t *img;
++	int i, j, k;
+ 
+-	/* down from the top edge */
+-	p1 = (pixman_point_fixed_t){ 0, 0 };
+-	p2 = (pixman_point_fixed_t){ 0, pixman_int_to_fixed(depth) };
+-	if (depth > 0 && (g = pixman_image_create_linear_gradient(&p1, &p2, top, LENGTH(top)))) {
+-		pixman_image_composite32(PIXMAN_OP_OVER, g, NULL, m->drw->image,
+-				0, 0, 0, 0, x, 0, w, depth);
+-		pixman_image_unref(g);
+-	}
+-	/* in from each side */
+-	for (int i = 0; side > 0 && i < 2; i++) {
+-		int at = i ? x + w : x;
+-		p1 = (pixman_point_fixed_t){ pixman_int_to_fixed(at), 0 };
+-		p2 = (pixman_point_fixed_t){ pixman_int_to_fixed(i ? at - side : at + side), 0 };
+-		if (!(g = pixman_image_create_linear_gradient(&p1, &p2, edge, LENGTH(edge))))
+-			continue;
+-		pixman_image_composite32(PIXMAN_OP_OVER, g, NULL, m->drw->image,
+-				i ? at - side : at, 0, 0, 0, i ? at - side : at, 0, side, h);
+-		pixman_image_unref(g);
++	if (w <= 0 || h <= 0 || !(img = pixman_image_create_bits(PIXMAN_a8r8g8b8, w, h, NULL, 0)))
++		return;
++	for (k = 0; k < 3; k++) {
++		fc[k] = ((fill >> (24 - 8 * k)) & 0xff) / 255.0;
++		bc[k] = ((bar >> (24 - 8 * k)) & 0xff) / 255.0;
+ 	}
+-	/* back into the bar along the bottom */
+-	p1 = (pixman_point_fixed_t){ 0, pixman_int_to_fixed(h - fade) };
+-	p2 = (pixman_point_fixed_t){ 0, pixman_int_to_fixed(h) };
+-	if (fade > 0 && bar_inset[2] > 0
+-			&& (g = pixman_image_create_linear_gradient(&p1, &p2, bottom, LENGTH(bottom)))) {
+-		pixman_image_composite32(PIXMAN_OP_OVER, g, NULL, m->drw->image,
+-				0, h - fade, 0, 0, x, h - fade, w, fade);
+-		pixman_image_unref(g);
++	px = pixman_image_get_data(img);
++	for (j = 0; j < h; j++) {
++		for (i = 0; i < w; i++) {
++			double cx = i + 0.5, cy = j + 0.5, dx, dy, d, in, cov, s, t, a, c[3];
++			/* the nearest point of the line between the ends' centres */
++			dx = cx - MAX(r, MIN(w - r, cx));
++			dy = cy - r;
++			d = sqrt(dx * dx + dy * dy);
++			in = r - d; /* how far inside the edge */
++			cov = MAX(0.0, MIN(1.0, in + 0.5));
++			if (cov <= 0) {
++				px[j * w + i] = 0;
++				continue;
++			}
++			/* the edge's direction from here: up casts the top shadow,
++			 * sideways the ends' */
++			s = 0;
++			if (d > 0) {
++				if (depth > 0 && dy < 0)
++					s += bar_inset[0] * (-dy / d) * MAX(0.0, 1 - in / depth);
++				if (side > 0)
++					s += bar_inset[1] * (fabs(dx) / d) * MAX(0.0, 1 - in / side);
++			}
++			s = MIN(1.0, s);
++			t = fade > 0 ? MAX(0.0, MIN(1.0, (cy - (h - fade)) / fade)) * ba : 0;
++			/* premultiplied: fill, black shadow over it, the bar over that */
++			a = fa;
++			for (k = 0; k < 3; k++)
++				c[k] = fc[k] * fa;
++			for (k = 0; k < 3; k++)
++				c[k] = c[k] * (1 - s);
++			a = a * (1 - s) + s;
++			for (k = 0; k < 3; k++)
++				c[k] = c[k] * (1 - t) + bc[k] * t;
++			a = a * (1 - t) + t;
++			px[j * w + i] = (uint32_t)lround(a * cov * 255) << 24
++				| (uint32_t)lround(c[0] * cov * 255) << 16
++				| (uint32_t)lround(c[1] * cov * 255) << 8
++				| (uint32_t)lround(c[2] * cov * 255);
++		}
+ 	}
++	pixman_image_composite32(PIXMAN_OP_OVER, img, NULL, dst, 0, 0, 0, 0, x, y, w, h);
++	pixman_image_unref(img);
+ }
+ 
+ Buffer *
+@@ -1090,12 +1112,12 @@ buttonpress(struct wl_listener *listener, void *data)
+ 			for (i = 0, x = 0; i < LENGTH(tags); i++) {
+ 				if (!TAGSHOWN(m, occ, i))
+ 					continue;
+-				if (bx >= x && bx < x + TEXTW(m, tags[i])) {
++				if (bx >= x && bx < x + TAGW(m, tags[i])) {
+ 					click = ClkTagBar;
+ 					arg.ui = 1u << i;
+ 					break;
+ 				}
+-				x += TEXTW(m, tags[i]);
++				x += TAGW(m, tags[i]);
+ 			}
+ 		} else {
+ 			/* Change focus if the button was _pressed_ over a client
+@@ -2118,16 +2140,18 @@ drawbar(Monitor *m)
+ {
+ 	/* Like the Mac's sketchybar: one flat bar, workspaces on the left,
+ 	 * status items on the right, no layout symbol or window title. Only
+-	 * occupied or selected workspaces are shown; otherwise as stock dwm: the
+-	 * selected one highlighted the full bar height, pressed into the bar
+-	 * (barinset()). A workspace asking for
++	 * occupied or selected workspaces are shown, each in a cell as wide as
++	 * its pill; the selected one is a pill, pressed into the bar
++	 * (barpill()). A workspace asking for
+ 	 * attention (a link opened in the browser there) is filled with
+ 	 * urgentcolor instead, at the selected one's opacity so the blur still
+ 	 * shows through, until one of its windows is focused. */
+-	int x, w;
++	int x, w, pm, ph, sc;
+ 	static uint32_t urgscheme[3]; /* drwl keeps the pointer */
+ 	uint32_t i, occ, urg, pressed;
++	static uint32_t textscheme[3];
+ 	enum fcft_subpixel subpixel;
++	pixman_image_t *bar, *cell;
+ 	Buffer *buf;
+ 
+ 	if (!m->scene_buffer->node.enabled || !m->b.width || !(buf = bufmon(m)))
+@@ -2148,23 +2172,44 @@ drawbar(Monitor *m)
+ 	urgscheme[2] = 0;
+ 
+ 	occ = occupiedtags(m, &urg);
++	pm = PILLM(m);
++	ph = PILLH(m);
++	sc = MAX(1, (int)roundf(m->b.scale));
+ 	for (i = 0, x = 0; i < LENGTH(tags); i++) {
+ 		if (!TAGSHOWN(m, occ, i))
+ 			continue;
+-		w = TEXTW(m, tags[i]);
++		w = PILLW(m, tags[i]);
+ 		pressed = ((urg | m->tagset[m->seltags]) >> i) & 1;
+-		drwl_setscheme(m->drw, (urg >> i) & 1 ? urgscheme
+-				: colors[(m->tagset[m->seltags] >> i) & 1 ? SchemeSel : SchemeNorm]);
+-		/* its translucent fill would fade subpixel text to its own opacity
+-		 * (drwl_text): greyscale glyphs keep their alpha, so stay solid */
+-		subpixel = m->drw->subpixel;
+-		if (pressed)
++		if (!pressed) {
++			drwl_setscheme(m->drw, colors[SchemeNorm]);
++			drwl_text(m->drw, x + pm, 0, w, m->b.height,
++					(w - TEXTW(m, tags[i])) / 2 + m->lrpad / 2, tags[i], 0);
++			x += pm + w;
++			continue;
++		}
++		barpill(m->drw->image, x + pm, pm, w, ph, (urg >> i) & 1 ? urgscheme[ColBg]
++				: colors[SchemeSel][ColBg], colors[SchemeNorm][ColBg], sc);
++		/* drwl_text fills its box first, so the number goes on a clear
++		 * cell laid over the pill. Greyscale: subpixel glyphs have no
++		 * alpha to lay over anything (drwl_text) */
++		if ((cell = pixman_image_create_bits(PIXMAN_a8r8g8b8, w, m->b.height, NULL, 0))) {
++			textscheme[ColFg] = colors[SchemeSel][ColFg];
++			textscheme[ColBg] = 0;
++			textscheme[2] = 0;
++			drwl_setscheme(m->drw, textscheme);
++			subpixel = m->drw->subpixel;
+ 			m->drw->subpixel = FCFT_SUBPIXEL_NONE;
+-		drwl_text(m->drw, x, 0, w, m->b.height, m->lrpad / 2, tags[i], 0);
+-		m->drw->subpixel = subpixel;
+-		if (pressed)
+-			barinset(m, x, w);
+-		x += w;
++			bar = m->drw->image;
++			m->drw->image = cell;
++			drwl_text(m->drw, 0, 0, w, m->b.height,
++					(w - TEXTW(m, tags[i])) / 2 + m->lrpad / 2, tags[i], 0);
++			m->drw->image = bar;
++			m->drw->subpixel = subpixel;
++			pixman_image_composite32(PIXMAN_OP_OVER, cell, NULL, bar,
++					0, 0, 0, 0, x + pm, 0, w, m->b.height);
++			pixman_image_unref(cell);
++		}
++		x += pm + w;
+ 	}
+ 
+ 	barbevel(m);
