@@ -62,6 +62,12 @@ static const float shadow_color[]          = COLOR(0x00000080);
 static const struct blur_data blur_data    = { .num_passes = 2, .radius = 4, .noise = 0.02f,
                                                .brightness = 1.0f, .contrast = 1.0f, .saturation = 1.1f };
 
+/* While the launcher (rofi) is open, the whole screen behind it, bar
+ * included, is blurred with blur_data and dimmed by this (Spotlight-like);
+ * patches/10-backdrop.diff. 0 leaves the screen as it is */
+static const int launcher_backdrop         = 1;
+static const float backdrop_dim[]          = COLOR(0x00000040);
+
 /* tagging: dwmac persistent-workspaces 1..10 */
 static const char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" };
 

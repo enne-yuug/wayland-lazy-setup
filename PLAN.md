@@ -241,6 +241,7 @@ Everything in the layout above is written. dwl patches (on main `6aab5b0`), one 
 | 07 | input | natural scrolling on touchpads only; `accel_profile` for mice, `accel_profile_builtin` for touchpads and TrackPoints (udev `ID_INPUT_POINTINGSTICK`) |
 | 08 | layerfx | layer surfaces above windows (rofi) get the bar's blur; the bar's corners if they lie along the bar's edge, else `corner_radius` |
 | 09 | theme | the bar's and borders' colours from `~/.cache/wayland-lazy-setup/dwl-colors` (written by `wallpaper`), reread live via inotify |
+| 10 | backdrop | added 11 Dec 2026: while a launcher (exclusive-keyboard layer surface on top/overlay, i.e. rofi) is open, the whole monitor behind it, bar included, is blurred live and dimmed (`launcher_backdrop`, `backdrop_dim`) |
 
 Verified on the Mac:
 - dwl.c with `src/dwl/config.h` passes a syntax-and-types compile (clang, x86_64 Linux target, Arch's headers, protocol headers from a locally built `wayland-scanner`, dwl's own warning flags, gnu17 and gnu23). The only warnings are unused stock commands; install.sh builds with `-Wno-unused-function`.
