@@ -10,7 +10,10 @@ return {
     },
     config = function(_, opts)
       require("monokai-pro").setup(opts)
-      vim.cmd.colorscheme("monokai-pro")
+      -- By name: newer monokai-pro.nvim makes plain "monokai-pro" mean the
+      -- "pro" filter whatever opts.filter says, which looks nothing like
+      -- the Mac. "monokai-pro-classic" is classic on old and new versions.
+      vim.cmd.colorscheme("monokai-pro-classic")
 
       local c = {
         red = "#F92672",
@@ -142,7 +145,7 @@ return {
   {
     "LazyVim/LazyVim",
     opts = {
-      colorscheme = "monokai-pro",
+      colorscheme = "monokai-pro-classic",
     },
   },
 }
