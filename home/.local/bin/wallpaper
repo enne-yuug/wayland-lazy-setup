@@ -28,7 +28,7 @@
 
 set -eu
 
-walls=${WALLPAPER_DIR:-/usr/share/backgrounds/wayland-lazy-setup} # override for testing
+walls=${WALLPAPER_DIR:-$HOME/wallpapers} # override for testing
 state=${XDG_STATE_HOME:-$HOME/.local/state}/wayland-lazy-setup
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/wayland-lazy-setup
 chosen=$state/wallpaper # symlink: the image picked with `wallpaper IMAGE`

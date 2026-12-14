@@ -480,6 +480,26 @@ place_home() {
 	done < <(home_units)
 }
 
+# place_wallpapers: the default wallpapers (wallpapers/) go into the user's
+# ~/wallpapers, as copies, and only if it has no images yet: any already
+# there are the user's choice and are left alone
+place_wallpapers() {
+	local src dst=$TARGET_HOME/wallpapers
+	if [[ -n $(find -L "$dst" -maxdepth 1 -type f \
+		\( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' -o -iname '*.webp' \) \
+		-print -quit 2>/dev/null) ]]; then
+		info "wallpapers: $dst already has images; not copying the defaults"
+		return
+	fi
+	info "wallpapers: $dst"
+	mkdir_home "$dst"
+	for src in "$REPO"/wallpapers/*; do
+		info "  $(basename "$src")"
+		as_home install -m 644 "$src" "$dst/"
+		chown_user "$dst/$(basename "$src")"
+	done
+}
+
 place_system() {
 	local rel src dst
 	info "system: ${ROOT:-/}"
@@ -529,6 +549,7 @@ enable_network() {
 configure() {
 	step "Config"
 	place_home
+	place_wallpapers
 	place_system
 	set_shell
 	enable_network
