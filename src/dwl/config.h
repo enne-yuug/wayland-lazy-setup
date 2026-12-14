@@ -24,7 +24,7 @@ static const unsigned int snap             = 32; /* snap pixel */
 static const float rootcolor[]             = COLOR(0x1f201bff); /* under the wallpaper */
 static float bordercolor[]                 = COLOR(0x27282260); /* JankyBorders inactive BG1 0x60272822 */
 static float focuscolor[]                  = COLOR(0x28C840e6); /* JankyBorders active MACOS_GREEN at 90%, like the active workspace */
-static const float urgentcolor[]           = COLOR(0xF92672ff); /* Monokai red */
+static const float urgentcolor[]           = COLOR(0xF92672ff); /* Monokai red: the border of a window asking for attention, and its workspace on the bar (patches/15-urgent.diff) */
 static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You can also use glsl colors */
 
 /* bar, like sketchybar/sketchybarrc */
