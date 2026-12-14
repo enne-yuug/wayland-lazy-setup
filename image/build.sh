@@ -176,6 +176,24 @@ autologin=$OVERLAY/etc/systemd/system/getty@tty1.service.d/autologin.conf
 sed -i "s/--autologin root/--autologin $LIVE_USER/" "$autologin"
 grep -q -- "--autologin $LIVE_USER" "$autologin" || die "releng's autologin.conf changed; update image/build.sh"
 
+# no boot menu: straight into the first entry, whichever boot loader the
+# machine takes the ISO with (UEFI systemd-boot, BIOS syslinux, GRUB for
+# Ventoy's GRUB2 mode and loopback boots). Hold Space at systemd-boot, or
+# press a key at GRUB, to get a menu back. syslinux reads TIMEOUT 0 as
+# "wait for ever", so it gets 0.1 s.
+bootmenu_set() { # bootmenu_set FILE SED-EXPR CHECK-REGEX
+	[[ -f $PROFILE/$1 ]] || return 0
+	sed -i "$2" "$PROFILE/$1"
+	grep -qE "$3" "$PROFILE/$1" || die "releng's $1 changed; update image/build.sh"
+}
+bootmenu_set efiboot/loader/loader.conf 's/^timeout .*/timeout 0/; /^beep /d' '^timeout 0$'
+bootmenu_set syslinux/archiso_sys.cfg 's/^TIMEOUT .*/TIMEOUT 1/' '^TIMEOUT 1$'
+for cfg in grub/grub.cfg grub/loopback.cfg; do
+	bootmenu_set "$cfg" 's/^timeout=.*/timeout=0/; s/^timeout_style=.*/timeout_style=hidden/' '^timeout_style=hidden$'
+done
+[[ -f $PROFILE/efiboot/loader/loader.conf || -f $PROFILE/grub/grub.cfg ]] ||
+	die "releng has no systemd-boot or GRUB config any more; update image/build.sh"
+
 # sudo without a password, as root on releng has no password either
 install -d "$OVERLAY/etc/sudoers.d"
 printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$LIVE_USER" >"$OVERLAY/etc/sudoers.d/$LIVE_USER"

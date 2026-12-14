@@ -9,8 +9,8 @@
 #               config.h); powerlevel10k (AUR-only) from a pinned commit
 #   config      home/ into the user's home, wallpapers/ into ~/wallpapers
 #               (if it has no images), system/ into /, zsh as login
-#               shell, NetworkManager enabled, the login screen (unless
-#               --live)
+#               shell, NetworkManager enabled, the login screen and no
+#               systemd-boot menu (both unless --live)
 #   user-tools  per-user downloads: nvim plugins/parsers/LSPs
 #               (scripts/nvim-bootstrap.lua), jupytext, gitstatusd
 #
@@ -72,6 +72,15 @@ as_root() {
 		run "$@"
 	else
 		run sudo -- "$@"
+	fi
+}
+
+# sudo_q CMD...: a read-only look as root, run even with --dry-run
+sudo_q() {
+	if ((EUID == 0)); then
+		"$@"
+	else
+		sudo -- "$@"
 	fi
 }
 
@@ -637,6 +646,32 @@ enable_settings_services() {
 	done
 }
 
+# skip_boot_menu: systemd-boot starts its default entry straight away,
+# without showing its menu ("timeout 0"; hold Space while it starts to get
+# the menu back). Only where systemd-boot is the boot loader: GRUB and the
+# rest are left alone. Not for a live image: image/build.sh turns its boot
+# menus off itself. The ESP isn't readable without root, hence the sudo
+# even to look.
+skip_boot_menu() {
+	local esp conf
+	((LIVE)) && return 0
+	if ! esp=$(bootctl ${ROOT:+--root="$ROOT"} --print-esp-path 2>/dev/null); then
+		info "boot menu: no EFI system partition found, left alone"
+		return 0
+	fi
+	conf=$esp/loader/loader.conf
+	if ! sudo_q test -d "$esp/loader"; then
+		info "boot menu: not systemd-boot ($esp has no loader/), left alone"
+		return 0
+	fi
+	if sudo_q test -f "$conf" && [[ $(sudo_q grep -E '^[[:space:]]*timeout[[:space:]]' "$conf") == "timeout 0" ]]; then
+		return 0
+	fi
+	info "boot menu: systemd-boot, timeout 0 ($conf)"
+	# drop every timeout line (commented-out ones stay), then add ours
+	as_root sh -c 'touch "$1" && sed -i "/^[[:space:]]*timeout[[:space:]]/d" "$1" && echo "timeout 0" >>"$1"' sh "$conf"
+}
+
 configure() {
 	step "Config"
 	place_home
@@ -646,6 +681,7 @@ configure() {
 	enable_network
 	setup_greeter
 	enable_settings_services
+	skip_boot_menu
 }
 
 # ---------------------------------------------------------------- user tools

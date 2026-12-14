@@ -129,6 +129,7 @@ small and has no KDE libraries.
 
 How it's built:
 - It starts from archiso's `releng` profile, for the boot loaders, firmware and live tools.
+- It turns the boot menus off (systemd-boot, syslinux and GRUB), so the ISO boots straight into the live system.
 - It swaps releng's systemd-networkd/iwd for NetworkManager and the root autologin for `live`.
 - It fills the root with `install.sh --root --live` and installs `image/presale-test`
   before `mkarchiso` packs it.
