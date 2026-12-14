@@ -151,6 +151,7 @@ and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
 | `~/.config/nvim` | `home/.config/nvim` | Copied verbatim, plus two Linux-only tweaks (below). Plugins are pinned by `lazy-lock.json`; the Python REPL stack and LSPs are pre-installed. |
 | keyboard layout | the machine's own, via `~/.local/bin/dwl-session` | dwl takes the X11 layout set with `localectl set-x11-keymap` (`/etc/vconsole.conf`), `gb` if none is set. Left Alt and the Windows key are swapped (see Keys). |
 | desktop picture | `swaybg` via `~/.local/bin/wallpaper` | My wallpapers from the laptop's `~/walls`, in `system/usr/share/backgrounds/wayland-lazy-setup/` (scaled down to fit 3840×2400, JPEG quality 90). A random one at each login until you pick one (see Wallpaper below), scaled to fill each monitor. It shows on empty workspaces and in the gaps, and blurred behind the bar and the terminal. To add more, drop images in that folder and re-run `./install.sh`. |
+| lock screen | gtklock via `~/.local/bin/lock`, laid out by `~/.config/gtklock` | Closing the lid locks the screen before the laptop sleeps (swayidle, started by `dwl-startup`), and so does Super+Ctrl+Q. Your programs keep running behind it; type your password to get back to them. It shows the date and time over the current wallpaper (blurred and darkened), a padlock in a raised disc with "Locked", and a password field, in the bar's colours. On the live ISO (no password) Enter unlocks. |
 | natural scrolling | `src/dwl/patches/07-input.diff` + `config.h` | Touchpads scroll naturally; tap-to-click is on. Mice use a flat acceleration profile; TrackPoints keep the adaptive one. |
 
 The blur is cheap: the bar and tiled windows reuse one cached blur of the
@@ -180,6 +181,7 @@ Super is the Mac's Cmd, and it's where Cmd is: left Alt and the Windows key swap
 | Super+, / . | focus previous / next monitor | added |
 | Super+Shift+, / . | send window to previous / next monitor | added |
 | Super+Shift+Q | quit dwl (back to tty1) | added |
+| Super+Ctrl+Q | lock the screen (`~/.local/bin/lock`), like Ctrl+Cmd+Q | added |
 | Volume / mute / mic-mute / brightness keys | wpctl, brightnessctl | added |
 | Print / Shift+Print | screenshot / screenshot of a selection to `~/Pictures` | added: Cmd+Shift+3/4 |
 | Ctrl+Alt+F1…F12 | switch virtual terminal | dwl default |

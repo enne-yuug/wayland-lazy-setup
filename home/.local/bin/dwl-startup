@@ -6,6 +6,13 @@
 # xdg-desktop-portal-wlr can find dwl (screen sharing in Firefox).
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
 
+# Lock before sleeping, like the Mac: closing the lid suspends (systemd-
+# logind's default), and swayidle holds the sleep back until `lock` has
+# locked the screen (-w), so the programs wait behind the lock and your
+# password brings you back to them. Also when something else locks the
+# session (loginctl lock-session). dwl stops it on exit, with the rest.
+swayidle -w before-sleep lock lock lock &
+
 # Wallpaper: on empty workspaces, behind the 15px gaps, and blurred behind
 # the bar and the terminal, like the Mac's. `wallpaper` picks one (the chosen
 # image, else a random one), colours the launcher, bar and borders after it,

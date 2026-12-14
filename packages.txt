@@ -29,6 +29,8 @@ xdg-desktop-portal
 xdg-desktop-portal-wlr  # screen sharing in Firefox
 firefox
 brightnessctl
+gtklock             # lock screen (~/.local/bin/lock): closing the lid locks; GTK3, already here for Thunar
+swayidle            # runs it before sleep (dwl-startup)
 
 # --- file manager, Super+E: Thunar, tabs + split view (F3); light, GTK3,
 #     translucent with blur in the wallpaper's colours

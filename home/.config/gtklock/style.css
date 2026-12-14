@@ -1,0 +1,97 @@
+/*
+ * wayland-lazy-setup: the lock screen's look (layout.ui is its layout).
+ * ~/.local/bin/lock puts the wallpaper's colours in front of this file
+ * (lock_bg, the bar's; lock_fg, its text; lock_sel, MACOS_GREEN or the
+ * wallpaper's accent) and the blurred, darkened wallpaper as the window's
+ * background, so this file only uses those names.
+ *
+ * Depth comes from light falling from above: the disc is lit at the top
+ * (a radial gradient and a thin highlight on its upper edge), shaded at the
+ * bottom (an inset shadow), and casts a soft shadow down onto the blurred
+ * wallpaper. The password field is the opposite, pressed in.
+ * Selectors go through #window-box to outrank gtklock's own built-in sizes.
+ */
+
+window {
+	background-size: cover;
+	background-position: center;
+	background-repeat: no-repeat;
+	color: @lock_fg;
+	font-family: "GoMono Nerd Font";
+}
+
+/* the date over a big clock, like the Mac's lock screen */
+window #window-box #date-label,
+window.focused:not(.hidden) #window-box #date-label {
+	font-size: 17px;
+	color: alpha(@lock_fg, 0.85);
+	text-shadow: 0 1px 6px alpha(black, 0.6);
+}
+window #window-box #clock-label,
+window.focused:not(.hidden) #window-box #clock-label {
+	font-size: 88px;
+	font-weight: bold;
+	color: @lock_fg;
+	text-shadow: 0 3px 18px alpha(black, 0.55), 0 1px 2px alpha(black, 0.5);
+	margin-bottom: 36px;
+}
+
+/* the raised disc with the padlock: the locked indicator */
+#window-box #lock-disc {
+	min-width: 124px;
+	min-height: 124px;
+	margin: 12px 40px 0 40px; /* room for its shadow */
+	border-radius: 999px;
+	border: 1px solid alpha(white, 0.10);
+	background-color: @lock_bg;
+	background-image: radial-gradient(circle farthest-corner at 50% 22%,
+		shade(@lock_bg, 2.3), @lock_bg 60%, shade(@lock_bg, 0.7));
+	box-shadow:
+		0 24px 48px 4px alpha(black, 0.70),     /* cast shadow, wide */
+		0 8px 14px alpha(black, 0.55),          /* cast shadow, close */
+		inset 0 2px 1px alpha(white, 0.22),     /* lit top edge */
+		inset 0 -12px 24px alpha(black, 0.45);  /* shaded underside */
+}
+#window-box #lock-icon {
+	color: @lock_fg; /* a symbolic icon: drawn in this colour */
+	-gtk-icon-shadow: 0 2px 4px alpha(black, 0.55);
+}
+#window-box #lock-label {
+	margin: 18px 0 22px 0;
+	font-size: 13px;
+	letter-spacing: 3px;
+	color: alpha(@lock_fg, 0.75);
+	text-shadow: 0 1px 4px alpha(black, 0.6);
+}
+
+/* the password field: a pill pressed into the screen */
+#window-box #input-field {
+	min-height: 38px;
+	padding: 0 18px;
+	border-radius: 999px;
+	border: 1px solid alpha(white, 0.08);
+	background-color: alpha(@lock_bg, 0.80);
+	background-image: none;
+	color: @lock_fg;
+	caret-color: @lock_sel;
+	box-shadow:
+		inset 0 2px 6px alpha(black, 0.50),
+		0 1px 0 alpha(white, 0.08);
+	outline: none;
+}
+#window-box #input-field:focus {
+	border-color: alpha(white, 0.18);
+}
+#window-box #input-field image {
+	color: alpha(@lock_fg, 0.6);
+}
+
+#window-box #error-label {
+	color: #F92672; /* Monokai red */
+	font-weight: bold;
+	text-shadow: 0 1px 4px alpha(black, 0.6);
+}
+#window-box #warning-label {
+	color: #E6DB74; /* Monokai yellow: Caps Lock */
+	text-shadow: 0 1px 4px alpha(black, 0.6);
+}

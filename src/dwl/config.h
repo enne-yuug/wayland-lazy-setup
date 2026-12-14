@@ -205,6 +205,8 @@ static const char *filescmd[] = { "thunar", NULL };
  * sees it, so pressed again while rofi (or any rofi menu: Settings, Wi-Fi)
  * is open, it closes it instead of starting another */
 #define MENUCMD SHCMD("pkill -x -u \"$(id -u)\" rofi || exec rofi -show apps")
+/* ~/.local/bin/lock: gtklock in the wallpaper's colours */
+static const char *lockcmd[] = { "lock", NULL };
 
 /* media keys: on the Mac the OS handles these, here we do; the bar picks up
  * volume changes on its own (pactl subscribe in dwl-status) */
@@ -278,6 +280,8 @@ static const Key keys[] = {
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_period,      tagmon,           {.i = WLR_DIRECTION_RIGHT} },
 	/* log out of dwl */
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_q,           quit,             {0} },
+	/* lock the screen (Mac: Ctrl+Cmd+Q); closing the lid locks too */
+	{ MODKEY|WLR_MODIFIER_CTRL,  XKB_KEY_q,           spawn,            {.v = lockcmd} },
 	/* media keys */
 	{ 0,         XKB_KEY_XF86AudioRaiseVolume,        spawn,            {.v = volup} },
 	{ 0,         XKB_KEY_XF86AudioLowerVolume,        spawn,            {.v = voldown} },
