@@ -157,7 +157,7 @@ The x11 session took one long conversation, mostly spent working things out. Eve
 - **`~/.zshrc` + `~/.p10k.zsh`:** take x11's `home/.zshrc` and `home/.p10k.zsh` as they are.
 - **Keyboard:** the machine's own layout (`localectl`, `/etc/vconsole.conf`), `gb` if unset; `dwl-session` passes it to xkbcommon as `XKB_DEFAULT_*`. Changed 10 Dec 2026 from a fixed `pl`, which was wrong on the UK ThinkPad.
 - **Trackpad:** tap-to-click on (10 Dec 2026; the Mac has it off).
-- **Mouse and touchpad:** natural scrolling on touchpads only, flat acceleration for mice, adaptive for TrackPoints.
+- **Mouse and touchpad:** natural scrolling on touchpads only, flat acceleration for mice, adaptive for TrackPoints; pointer speed `accel_speed` 0.3, scrolling halved (`scroll_factor`, `17-scroll.diff`).
 - **Desktop background:** `#1f201b` behind the gaps (nvim's panel colour); dwl's `rootcolor`.
 
 ### Copy from x11-lazy-setup
@@ -249,6 +249,7 @@ Everything in the layout above is written. dwl patches (on main `6aab5b0`), one 
 | 12 | depth | added 11 Dec 2026 ("give the windows and bar some dimension"): light from above; the focused window's shadow is wider, darker and further down than the others' (`shadow_*`, `shadow_*_unfocused`); the bar gets a bevel (`bar_bevel`) and a shadow on the gap below it (`bar_shadow_*`); rofi gets the focused window's shadow |
 | 13 | launcher-focus | added 12 Dec 2026: while a layer surface has the keyboard (rofi), the previously focused window shows the unfocused border and shadow (rofi has the green border itself, `config.rasi`); it gets them back when rofi closes |
 | 16 | inset | added 13 Dec 2026 (the green active workspace "looks like an overlay over the bar"): its fill drops to 45% and it's pressed into the bar: a shadow down from the bar's top edge and in from its sides, a lit bottom lip (`bar_inset_depth`, `bar_inset_side`, `bar_inset`); an urgent workspace too. Its number is drawn with greyscale antialiasing, as drwl's subpixel path would fade it to the fill's opacity. 14 Dec: still looked like it floated (top shadow swallowed its top edge, hard bottom edge): fill up to 62%, top shadow lighter and shallower (0.30, 4px), and the lit lip replaced by a fade back into the bar's colour over its bottom 9px (`bar_inset_fade`) |
+| 17 | scroll | added 14 Dec 2026 (scrolling "way too quick"): `scroll_factor` in `config.h` (0.5) scales every axis event's `delta` and `delta_discrete` in `axisnotify()`, since libinput has no scroll speed setting. Same day: `accel_speed` 0.0 → 0.3, the pointer felt slow |
 
 Verified on the Mac:
 - dwl.c with `src/dwl/config.h` passes a syntax-and-types compile (clang, x86_64 Linux target, Arch's headers, protocol headers from a locally built `wayland-scanner`, dwl's own warning flags, gnu17 and gnu23). The only warnings are unused stock commands; install.sh builds with `-Wno-unused-function`.

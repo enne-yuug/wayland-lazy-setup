@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Mon, 14 Dec 2026 12:00:00 +0000
+Subject: [PATCH 17/17] scroll: scroll_factor scales wheel and touchpad scrolling
+
+libinput has no scroll speed setting, so dwl scales each axis event
+before passing it on: delta for smooth scrolling, and delta_discrete
+(120ths of a wheel notch) for clients that scroll by notches.
+config.h: scroll_factor
+---
+diff --git a/config.def.h b/config.def.h
+index 081de98..f5496e2 100644
+--- a/config.def.h
++++ b/config.def.h
+@@ -119,6 +119,8 @@ static const enum libinput_config_accel_profile accel_profile = LIBINPUT_CONFIG_
+ /* for touchpads and TrackPoints (pointing sticks) */
+ static const enum libinput_config_accel_profile accel_profile_builtin = LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE;
+ static const double accel_speed = 0.0;
++/* scroll distance per wheel notch or touchpad swipe: 1.0 is libinput's own */
++static const double scroll_factor = 1.0;
+ 
+ /* You can choose between:
+ LIBINPUT_CONFIG_TAP_MAP_LRM -- 1/2/3 finger tap maps to left/right/middle
+diff --git a/dwl.c b/dwl.c
+index 77b4c34..2adeac8 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -872,9 +872,13 @@ axisnotify(struct wl_listener *listener, void *data)
+ 	}
+ 
+ 	/* Notify the client with pointer focus of the axis event. */
++	/* scaled by scroll_factor: libinput has no scroll speed of its own.
++	 * delta_discrete is in 120ths of a notch, so clients that step by
++	 * whole notches (Firefox, GTK) slow down too */
+ 	wlr_seat_pointer_notify_axis(seat,
+-			event->time_msec, event->orientation, event->delta,
+-			event->delta_discrete, event->source, event->relative_direction);
++			event->time_msec, event->orientation, event->delta * scroll_factor,
++			(int32_t)round(event->delta_discrete * scroll_factor),
++			event->source, event->relative_direction);
+ }
+ 
+ Monitor *
