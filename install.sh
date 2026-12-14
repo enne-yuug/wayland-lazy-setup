@@ -374,8 +374,11 @@ build_src() {
 	case $name in
 	dwl)
 		# dwl's Makefile adds only -g, so optimise here. The stock commands
-		# our key table leaves unbound would each warn as unused.
-		run make -C "$dir" --no-print-directory -s CFLAGS="-O2 -Wno-unused-function"
+		# our key table leaves unbound would each warn as unused, and
+		# upstream's strncpy of the layout symbol into ltsymbol[16] warns
+		# it could be cut short; ours ("[]=") is 3 characters.
+		run make -C "$dir" --no-print-directory -s \
+			CFLAGS="-O2 -Wno-unused-function -Wno-stringop-truncation"
 		as_root make -C "$dir" --no-print-directory -s PREFIX="$PREFIX" DESTDIR="$ROOT" install
 		;;
 
