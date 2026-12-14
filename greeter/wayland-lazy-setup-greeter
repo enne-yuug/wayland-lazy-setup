@@ -1,0 +1,81 @@
+#!/bin/sh
+# wayland-lazy-setup-greeter: the login screen, made to look like the lock
+# screen (~/.local/bin/lock): the date and the time, a disc with a person in
+# it, your user name and a password field, over a random wallpaper, blurred
+# and darkened, in the bar's colour for that wallpaper. Sleep, Restart and
+# Shut Down along the bottom.
+#
+# greetd runs this on tty1 as the "greeter" user (/etc/greetd/config.toml,
+# from greeter/ in the repo like the rest; install.sh puts them in place).
+# It picks a wallpaper and runs nwg-hello, laid out by
+# /etc/nwg-hello/wayland-lazy-setup.ui and styled by wayland-lazy-setup.css
+# next to it, in labwc: a small compositor with no key bindings here
+# (/etc/nwg-hello/labwc/rc.xml), which ends when nwg-hello does.
+#
+# The wallpapers, each with its blurred background and bar colour made
+# ahead, come from /usr/local/share/backgrounds/wayland-lazy-setup:
+# ~/.local/bin/cache-wallpapers keeps it in line with ~/wallpapers (which
+# the greeter can't read), so nothing is blurred here.
+#
+# The desktop keeps the wallpaper: $state/wallpaper is a symlink to the
+# image on this screen, and at login ~/.local/bin/wallpaper shows that
+# image (unless one was chosen with `wallpaper IMAGE`).
+#
+# Nothing here may stop the login screen from coming up: without cached
+# wallpapers it shows in the Monokai background colour.
+
+walls=/usr/local/share/backgrounds/wayland-lazy-setup
+state=/var/cache/wayland-lazy-setup-greeter # tmpfiles.d makes it, ours
+conf=/etc/nwg-hello
+run=${XDG_RUNTIME_DIR:-/tmp}/wayland-lazy-setup-greeter
+mkdir -p "$run"
+
+# a random wallpaper that has its background made, not the one shown last
+# time if there's another
+last=$(readlink -f "$state/wallpaper" 2>/dev/null || true)
+img=$(find "$walls" -maxdepth 1 -type f ! -name '.*' 2>/dev/null |
+	while IFS= read -r f; do
+		[ -s "$walls/blurred/${f##*/}.jpg" ] && [ -s "$walls/colors/${f##*/}" ] && printf '%s\n' "$f"
+	done |
+	awk -v last="$last" '$0 != last { print; n++ } END { if (!n && last != "") print last }' |
+	shuf -n 1)
+
+bg=272822 back=
+if [ -n "$img" ]; then
+	back=$walls/blurred/${img##*/}.jpg
+	read -r bg <"$walls/colors/${img##*/}"
+	# for the desktop (~/.local/bin/wallpaper)
+	[ -w "$state" ] && ln -sfn "$img" "$state/wallpaper"
+fi
+
+# the style: the colours, the background, then wayland-lazy-setup.css
+{
+	printf '@define-color lock_bg #%s;\n' "$bg"
+	printf '@define-color lock_fg #F8F8F2;\n'
+	printf '@define-color lock_sel #28C840;\n'
+	printf 'window { background-color: #%s; }\n' "$bg"
+	[ -n "$back" ] && printf 'window { background-image: url("file://%s"); }\n' "$back"
+	cat "$conf/wayland-lazy-setup.css"
+} >"$run/style.css"
+
+# the machine's keyboard layout (`localectl set-x11-keymap`, kept in
+# /etc/vconsole.conf), "gb" without one, as the desktop (dwl-session), so
+# the password is typed the same way
+XKBLAYOUT= XKBMODEL= XKBVARIANT= XKBOPTIONS=
+[ -r /etc/vconsole.conf ] && eval "$(grep -E '^XKB(LAYOUT|MODEL|VARIANT|OPTIONS)=' /etc/vconsole.conf)"
+export XKB_DEFAULT_LAYOUT="${XKBLAYOUT:-gb}"
+[ -n "$XKBMODEL" ] && export XKB_DEFAULT_MODEL="$XKBMODEL"
+[ -n "$XKBVARIANT" ] && export XKB_DEFAULT_VARIANT="$XKBVARIANT"
+[ -n "$XKBOPTIONS" ] && export XKB_DEFAULT_OPTIONS="$XKBOPTIONS"
+
+# the greeter's home is /: fontconfig's and Mesa's caches go here instead
+[ -w "$state" ] && export XDG_CACHE_HOME="$state/xdg"
+
+# labwc's and nwg-hello's messages go to a log, not the console, where
+# they'd flash up as the login screen hands over to the desktop
+log=$run/greeter.log
+[ -w "$state" ] && log=$state/greeter.log
+[ -f "$log" ] && mv -f "$log" "$log.old"
+exec >"$log" 2>&1
+
+exec labwc -C "$conf/labwc" -S "nwg-hello -s '$run/style.css'"

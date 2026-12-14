@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!--
+  wayland-lazy-setup: labwc as the login screen's compositor
+  (/etc/nwg-hello/labwc/rc.xml; wayland-lazy-setup-greeter runs
+  `labwc -C /etc/nwg-hello/labwc`). It only has to show nwg-hello, so it
+  has no key or mouse bindings: labwc loads its defaults (a terminal on
+  Super+Return, a root menu with one) when a config has none, so each list
+  gets one binding that does nothing. labwc drops those once loaded.
+  Switching to another console (Ctrl+Alt+F2) still works: that's built in.
+-->
+<labwc_config>
+  <keyboard>
+    <keybind key="XF86Launch9">
+      <action name="None"/>
+    </keybind>
+  </keyboard>
+  <mouse>
+    <context name="Root">
+      <mousebind button="Middle" action="Press">
+        <action name="None"/>
+      </mousebind>
+    </context>
+  </mouse>
+</labwc_config>

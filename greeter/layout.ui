@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  wayland-lazy-setup: the login screen's layout
+  (/etc/nwg-hello/wayland-lazy-setup.ui, nwg-hello.json's "template-name";
+  wayland-lazy-setup.css next to it styles it). The lock screen's layout
+  (~/.config/gtklock/layout.ui), with a person in the disc instead of the
+  padlock and your user name where "Locked" is. From top to bottom: the date
+  and the time, the disc, the user name (a list, if there's more than one
+  user), the password field. Enter logs in to the dwl session. Sleep,
+  Restart and Shut Down are along the bottom.
+
+  nwg-hello looks its widgets up by these ids, so every id of its own
+  template is here, including the ones it needs but this screen doesn't show
+  (no "visible" property: the welcome text, the form labels, the session
+  list, the Login button and "Show password"). It renames some widgets for
+  CSS: clock-label, date-label, form-combo (both lists), password-entry,
+  power-button. The rest keep the names given here.
+-->
+<interface>
+  <requires lib="gtk+" version="3.24"/>
+  <object class="GtkWindow" id="main-window">
+    <property name="can-focus">False</property>
+    <child>
+      <object class="GtkOverlay" id="main-box">
+        <property name="name">main-box</property>
+        <property name="visible">True</property>
+        <!-- the form: centred on the screen, like the lock screen's -->
+        <child>
+          <object class="GtkBox" id="form-wrapper">
+            <property name="visible">True</property>
+            <property name="halign">center</property>
+            <property name="valign">center</property>
+            <property name="orientation">vertical</property>
+            <child>
+              <object class="GtkLabel" id="lbl-date">
+                <property name="visible">True</property>
+                <property name="halign">center</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="lbl-clock">
+                <property name="visible">True</property>
+                <property name="halign">center</property>
+              </object>
+            </child>
+            <!-- the disc: a person (Adwaita's symbolic icon, centred in its
+                 own box and drawn in the CSS colour) -->
+            <child>
+              <object class="GtkBox" id="lock-disc">
+                <property name="name">lock-disc</property>
+                <property name="visible">True</property>
+                <property name="halign">center</property>
+                <property name="valign">center</property>
+                <child>
+                  <object class="GtkImage" id="user-icon">
+                    <property name="name">user-icon</property>
+                    <property name="visible">True</property>
+                    <property name="icon-name">avatar-default-symbolic</property>
+                    <property name="pixel-size">48</property>
+                    <property name="hexpand">True</property>
+                    <property name="vexpand">True</property>
+                    <property name="halign">center</property>
+                    <property name="valign">center</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <!-- the user: a list styled as plain text -->
+            <child>
+              <object class="GtkBox" id="user-box">
+                <property name="name">user-box</property>
+                <property name="visible">True</property>
+                <property name="halign">center</property>
+                <child>
+                  <object class="GtkComboBoxText" id="combo-user">
+                    <property name="visible">True</property>
+                    <property name="can-focus">False</property>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkEntry" id="entry-password">
+                <property name="visible">True</property>
+                <property name="can-focus">True</property>
+                <property name="halign">center</property>
+                <property name="width-request">260</property>
+                <property name="visibility">False</property>
+                <property name="input-purpose">password</property>
+                <property name="placeholder-text">Password</property>
+                <property name="xalign">0.5</property>
+              </object>
+            </child>
+            <!-- "Login failed" -->
+            <child>
+              <object class="GtkLabel" id="lbl-message">
+                <property name="name">message-label</property>
+                <property name="visible">True</property>
+                <property name="halign">center</property>
+              </object>
+            </child>
+            <!-- needed by nwg-hello, not shown -->
+            <child>
+              <object class="GtkBox" id="hidden-box">
+                <property name="orientation">vertical</property>
+                <child>
+                  <object class="GtkLabel" id="lbl-welcome"/>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="lbl-user"/>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="lbl-password"/>
+                </child>
+                <child>
+                  <object class="GtkLabel" id="lbl-session"/>
+                </child>
+                <child>
+                  <object class="GtkComboBoxText" id="combo-session"/>
+                </child>
+                <child>
+                  <object class="GtkCheckButton" id="cb-show-password"/>
+                </child>
+                <child>
+                  <object class="GtkButton" id="btn-login"/>
+                </child>
+              </object>
+            </child>
+          </object>
+        </child>
+        <!-- Sleep, Restart, Shut Down, along the bottom (nwg-hello gives
+             them their icons and labels) -->
+        <child type="overlay">
+          <object class="GtkBox" id="power-box">
+            <property name="name">power-box</property>
+            <property name="visible">True</property>
+            <property name="halign">center</property>
+            <property name="valign">end</property>
+            <property name="spacing">24</property>
+            <child>
+              <object class="GtkButton" id="btn-sleep">
+                <property name="visible">True</property>
+                <property name="can-focus">False</property>
+                <property name="relief">none</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkButton" id="btn-restart">
+                <property name="visible">True</property>
+                <property name="can-focus">False</property>
+                <property name="relief">none</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkButton" id="btn-poweroff">
+                <property name="visible">True</property>
+                <property name="can-focus">False</property>
+                <property name="relief">none</property>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+  </object>
+</interface>

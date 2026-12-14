@@ -18,8 +18,10 @@ cd ~/proj/wayland-lazy-setup
 ./install.sh            # shows what it will do, then asks; sudo for system steps
 ```
 
-Then log in on tty1. dwl starts by itself (`~/.zprofile` → `dwl -s dwl-startup`,
-with `dwl-status` feeding the bar).
+Then reboot. The login screen comes up on tty1, looking like the lock
+screen; type your password and press Enter. It starts the **dwl** session:
+`~/.local/bin/dwl-session` → `dwl -s dwl-startup`, with `dwl-status`
+feeding the bar. The desktop keeps the wallpaper the login screen showed.
 
 The script is safe to re-run. Every step checks first and skips what's done:
 
@@ -41,7 +43,7 @@ this repo.
     --root DIR     install into a target root instead (see below); needs --user
     --user NAME    whose home to set up (default: you)
     --copy         copy configs instead of symlinking
-    --live         for the live ISO: leave out disk-packages.txt (Dolphin)
+    --live         for the live ISO: leave out disk-packages.txt and the login screen
     --no-packages / --no-build / --no-config / --no-user-tools
                    skip a step
 ```
@@ -151,6 +153,7 @@ and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
 | `~/.config/nvim` | `home/.config/nvim` | Copied verbatim, plus two Linux-only tweaks (below). Plugins are pinned by `lazy-lock.json`; the Python REPL stack and LSPs are pre-installed. |
 | keyboard layout | the machine's own, via `~/.local/bin/dwl-session` | dwl takes the X11 layout set with `localectl set-x11-keymap` (`/etc/vconsole.conf`), `gb` if none is set. Left Alt and the Windows key are swapped (see Keys). |
 | desktop picture | `swaybg` via `~/.local/bin/wallpaper` | My wallpapers from the laptop's `~/walls`, in `system/usr/share/backgrounds/wayland-lazy-setup/` (scaled down to fit 3840×2400, JPEG quality 90). A random one at each login until you pick one (see Wallpaper below), scaled to fill each monitor. It shows on empty workspaces and in the gaps, and blurred behind the bar and the terminal. To add more, drop images in that folder and re-run `./install.sh`. |
+| login window | greetd + nwg-hello in labwc (`disk-packages.txt`; `greeter/`, put in place by `install.sh`) | Looks like the lock screen: the date and time, a raised disc with a person in it, your user name (a list when there's more than one user) and a password field, over a random wallpaper, blurred and darkened, in the bar's colour for that wallpaper. Sleep, Reboot and Power off along the bottom. Enter logs in to dwl, and the desktop keeps that wallpaper: `/usr/local/bin/wayland-lazy-setup-greeter` leaves a symlink to it in `/var/cache/wayland-lazy-setup-greeter/wallpaper`, which `wallpaper` uses at login unless you've chosen one with `wallpaper IMAGE`. Its images are your `~/wallpapers`, which the greeter can't read, so `~/.local/bin/cache-wallpapers` copies them to `/usr/local/share/backgrounds/wayland-lazy-setup` (yours, made by `install.sh`) with each one's blurred background and bar colour made ahead: nothing is blurred at boot, and the lock screen uses the same blurred files. It runs by itself whenever something in `~/wallpapers` changes (`cache-wallpapers.path`, a user unit in `/etc/systemd/user` that `install.sh` enables for everyone) and at each login, and only blurs images that are new or changed (another size or time); removed ones leave the cache. nwg-hello is GTK3 like gtklock, laid out (`layout.ui`) and styled (`style.css`) the same way; labwc is a small wlroots compositor with no key bindings here, so the login screen can't start anything else. Not on the live ISO, which logs in by itself. |
 | System Settings | `~/.local/bin/settings` | "Settings" in rofi, with a gear; typing wifi, bluetooth, sound and so on finds it too. A rofi menu of small separate tools instead of a desktop's settings app: Wi-Fi (`~/.local/bin/wifi`, a rofi picker on nmcli: networks by signal, lock on secured ones, asks for new passwords, turn Wi-Fi on/off), Bluetooth (blueman), Sound (pavucontrol), Network: wired, VPN, hidden and enterprise Wi-Fi (nm-connection-editor), Mobile network (nm-connection-editor's mobile broadband set-up). The rofi parts look like the launcher; the GTK tools are translucent with blur in the wallpaper's colours like the terminal. `dwl-startup` runs blueman-applet (Bluetooth pairing prompts) and a polkit agent (admin password prompts); `install.sh` enables Bluetooth and ModemManager. `settings wifi` (or bluetooth, sound, network, mobile) opens one directly. |
 | lock screen | gtklock via `~/.local/bin/lock`, laid out by `~/.config/gtklock` | Closing the lid locks the screen before the laptop sleeps (swayidle, started by `dwl-startup`), and so does Super+Ctrl+Q. Your programs keep running behind it; type your password to get back to them. It shows the date and time over the current wallpaper (blurred and darkened), a padlock in a raised disc with "Locked", and a password field, in the bar's colours. On the live ISO (no password) Enter unlocks. |
 | natural scrolling | `src/dwl/patches/07-input.diff` + `config.h` | Touchpads scroll naturally; tap-to-click is on. Mice use a flat acceleration profile; TrackPoints keep the adaptive one. |
@@ -181,7 +184,7 @@ Super is the Mac's Cmd, and it's where Cmd is: left Alt and the Windows key swap
 | Super+Space | rofi app launcher (type `firefox`); `note NAME` opens `~/notes/NAME.md`, `qnote` a new `~/quick-notes/dd-mm-yy_hh:mm.md`, `journal` a new `~/journal/dd-mm-yy_hh:mm.md`, each in nvim (`~/.local/bin/launcher`) | added: Spotlight |
 | Super+, / . | focus previous / next monitor | added |
 | Super+Shift+, / . | send window to previous / next monitor | added |
-| Super+Shift+Q | quit dwl (back to tty1) | added |
+| Super+Shift+Q | quit dwl (back to the greeter) | added |
 | Super+Ctrl+Q | lock the screen (`~/.local/bin/lock`), like Ctrl+Cmd+Q | added |
 | Volume / mute / mic-mute / brightness keys | wpctl, brightnessctl | added |
 | Print / Shift+Print | screenshot / screenshot of a selection to `~/Pictures` | added: Cmd+Shift+3/4 |

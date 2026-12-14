@@ -1,0 +1,18 @@
+# wayland-lazy-setup: ~/.local/bin/cache-wallpapers, started by
+# cache-wallpapers.path when ~/wallpapers changes, and at each login for
+# changes made while logged out. Only new or changed images are blurred.
+# Skipped where there's nothing to do: no ~/wallpapers, no script, or no
+# cache (the live ISO, which has no login screen).
+[Unit]
+Description=Cache the wallpapers' blurred backgrounds for the login and lock screens
+ConditionPathIsDirectory=%h/wallpapers
+ConditionPathExists=%h/.local/bin/cache-wallpapers
+ConditionPathIsDirectory=/usr/local/share/backgrounds/wayland-lazy-setup
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/cache-wallpapers
+Nice=10
+
+[Install]
+WantedBy=default.target

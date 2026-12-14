@@ -1,0 +1,14 @@
+# wayland-lazy-setup: run ~/.local/bin/cache-wallpapers whenever something
+# in ~/wallpapers changes (an image added, replaced or removed), so the
+# login screen and the lock screen find its blurred background made ahead.
+# Enabled for every user by install.sh (systemctl --global); it does nothing
+# for users without ~/wallpapers, such as the login screen's own.
+[Unit]
+Description=Cache the wallpapers when ~/wallpapers changes
+
+[Path]
+PathChanged=%h/wallpapers
+Unit=cache-wallpapers.service
+
+[Install]
+WantedBy=default.target

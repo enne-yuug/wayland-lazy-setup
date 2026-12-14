@@ -7,8 +7,10 @@
 #               + disk-packages.txt unless --live)
 #   build       dwl from pinned upstream + src/<name>/patches (+
 #               config.h); powerlevel10k (AUR-only) from a pinned commit
-#   config      home/ into the user's home, system/ into /, zsh as login
-#               shell, NetworkManager enabled
+#   config      home/ into the user's home, wallpapers/ into ~/wallpapers
+#               (if it has no images), system/ into /, zsh as login
+#               shell, NetworkManager enabled, the login screen (unless
+#               --live)
 #   user-tools  per-user downloads: nvim plugins/parsers/LSPs
 #               (scripts/nvim-bootstrap.lua), jupytext, gitstatusd
 #
@@ -33,7 +35,7 @@ DO_PACKAGES=1
 DO_BUILD=1
 DO_CONFIG=1
 DO_USER_TOOLS=1
-LIVE=0           # 1 = a live image: leave out disk-packages.txt (Dolphin)
+LIVE=0           # 1 = a live image: leave out disk-packages.txt (the login screen)
 
 # resolved later
 TARGET_UID='' TARGET_GID='' TARGET_HOME='' TARGET_HOME_IN='' TARGET_SHELL=''
@@ -163,12 +165,13 @@ Options:
       --copy         copy configs instead of symlinking (always with --root)
       --no-packages  skip pacman (an image builder may install packages.txt itself)
       --no-build     skip building dwl and installing powerlevel10k
-      --no-config    skip home/, system/, login shell and NetworkManager
+      --no-config    skip home/, system/, login shell, NetworkManager and the
+                     login screen
       --no-user-tools  skip the per-user downloads (nvim plugins, parsers and
                      LSPs, jupytext, gitstatusd)
       --live         for a live image (image/build.sh): leave out
-                     disk-packages.txt (Dolphin and its KDE styling); the
-                     image brings Thunar from image/live-packages.txt
+                     disk-packages.txt and the login screen; the image
+                     logs in on tty1 by itself
   -h, --help         this help
 EOF
 }
@@ -286,7 +289,7 @@ install_packages() {
 	build_pkgs=()
 	while IFS= read -r p; do pkgs+=("$p"); done < <(read_list "$REPO/packages.txt")
 	while IFS= read -r p; do build_pkgs+=("$p"); done < <(read_list "$REPO/build-packages.txt")
-	# installed systems only: Dolphin + its styling (a live image has Thunar)
+	# installed systems only: the login screen
 	if ((LIVE)); then
 		info "live image: leaving out disk-packages.txt"
 	else
@@ -546,6 +549,75 @@ enable_network() {
 	as_root systemctl enable --now "$unit"
 }
 
+# setup_greeter: the login screen on tty1, in place of tty1's login prompt,
+# made to look like the lock screen: greetd runs nwg-hello in labwc
+# (greeter/: wayland-lazy-setup-greeter, its layout, style and configs) over
+# a random wallpaper, which the desktop then keeps (~/.local/bin/wallpaper).
+# Its wallpapers are the user's ~/wallpapers, copied with their blurred
+# backgrounds made ahead into /usr/local/share/backgrounds/wayland-lazy-setup
+# (the user's, so ~/.local/bin/cache-wallpapers can keep it up to date),
+# where the "greeter" user can read them; cache-wallpapers.path
+# (system/etc/systemd/user) runs it whenever ~/wallpapers changes. Not in the live image, which keeps its tty1 autologin
+# (image/build.sh). A machine set up with ly before moves from it to greetd;
+# the ly package stays installed, unused.
+setup_greeter() {
+	local mode rel dst src unit
+	if ((LIVE)); then
+		info "greeter: none in a live image (tty1 autologin)"
+		return
+	fi
+	if [[ ! -f $ROOT/usr/lib/systemd/system/greetd.service ]] && ((!DRY_RUN)); then
+		warn "greetd isn't installed (disk-packages.txt), so no login screen"
+		return
+	fi
+	info "greeter: greetd + nwg-hello on tty1"
+	while read -r mode rel dst; do
+		src=$REPO/greeter/$rel
+		cmp -s "$src" "$ROOT$dst" && continue
+		info "  $dst"
+		as_root install -D -m "$mode" "$src" "$ROOT$dst"
+	done <<'EOF'
+644 greetd.toml                /etc/greetd/config.toml
+755 wayland-lazy-setup-greeter /usr/local/bin/wayland-lazy-setup-greeter
+644 nwg-hello.json             /etc/nwg-hello/nwg-hello.json
+644 layout.ui                  /etc/nwg-hello/wayland-lazy-setup.ui
+644 style.css                  /etc/nwg-hello/wayland-lazy-setup.css
+644 labwc/rc.xml               /etc/nwg-hello/labwc/rc.xml
+644 tmpfiles.conf              /etc/tmpfiles.d/wayland-lazy-setup-greeter.conf
+EOF
+	dst=/usr/local/share/backgrounds/wayland-lazy-setup
+	info "  $dst: ~/wallpapers with their blurred backgrounds (cache-wallpapers)"
+	as_root install -d -o "$TARGET_UID" -g "$TARGET_GID" -m 755 "$ROOT$dst"
+	as_user "$TARGET_HOME_IN/.local/bin/cache-wallpapers"
+	# kept up to date from now on, for every user with ~/wallpapers
+	as_root systemctl ${ROOT:+--root="$ROOT"} --global enable cache-wallpapers.path cache-wallpapers.service
+	if [[ -z $ROOT && $(id -un) == "$TARGET_USER" ]]; then
+		# and in this session already (best effort: there may be none)
+		run systemctl --user daemon-reload 2>/dev/null &&
+			run systemctl --user start cache-wallpapers.path 2>/dev/null || true
+	fi
+	if [[ -n $ROOT ]]; then
+		# its cache directory is made at boot (tmpfiles.d)
+		as_root systemctl --root="$ROOT" disable getty@tty1.service
+		as_root systemctl --root="$ROOT" enable greetd.service
+		return
+	fi
+	as_root systemd-tmpfiles --create /etc/tmpfiles.d/wayland-lazy-setup-greeter.conf
+	systemctl is-enabled --quiet greetd.service 2>/dev/null && return
+	# no --now: that would end the session running on tty1, maybe this one.
+	# Off with ly (a machine set up before greetd), or both would take tty1
+	for unit in ly@tty1.service ly.service; do
+		if systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+			as_root systemctl disable "$unit"
+		fi
+	done
+	if systemctl is-enabled --quiet getty@tty1.service 2>/dev/null; then
+		as_root systemctl disable getty@tty1.service
+	fi
+	as_root systemctl enable greetd.service
+	info "  greetd takes over tty1 at the next boot"
+}
+
 # enable_settings_services: what the settings tools (~/.local/bin/settings,
 # packages.txt) drive: Bluetooth (blueman) and mobile broadband
 # (ModemManager, for NetworkManager). In a live image too.
@@ -572,6 +644,7 @@ configure() {
 	place_system
 	set_shell
 	enable_network
+	setup_greeter
 	enable_settings_services
 }
 
@@ -627,7 +700,7 @@ main() {
 
 	step "Done"
 	if [[ -z $ROOT ]]; then
-		info "Log in on tty1 and dwl starts by itself."
+		info "Reboot, then log in at the login screen (it starts dwl)."
 		info "Super+Return terminal, Super+Space rofi, Super+B Firefox, Super+E files,"
 		info "Super+Shift+Q leaves dwl."
 	fi

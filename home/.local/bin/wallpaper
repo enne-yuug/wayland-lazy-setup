@@ -1,15 +1,21 @@
 #!/bin/sh
-# wallpaper: set the wallpaper and colour the desktop after it: the launcher
-# (rofi), the bar, the window borders, the terminal and the file manager
-# (Thunar on the live image, Dolphin on an installed system).
+# wallpaper: set the wallpaper and colour the desktop's backgrounds after it:
+# the launcher (rofi), the bar, the terminal, and the GTK apps: the file
+# manager (Thunar) and the settings tools (blueman, pavucontrol,
+# nm-connection-editor). Text and accents stay
+# classic Monokai, as nvim shows it (monokai-pro-classic): white text,
+# comment-grey dim text, and green selections. The selected workspace and
+# the focused window's border are the Mac's: sketchybar's and JankyBorders'
+# MACOS_GREEN #28C840.
 #
 #   wallpaper           at login (dwl-startup runs this): the chosen image,
-#                       or a random one from /usr/share/backgrounds/
-#                       wayland-lazy-setup/ if none is chosen; swaybg then
-#                       replaces this script, so dwl stops it on exit
+#                       or if none is chosen, the one the login screen
+#                       showed, or else a random one from ~/wallpapers;
+#                       swaybg then replaces this script, so dwl stops it
+#                       on exit
 #   wallpaper IMAGE     switch to IMAGE now and keep it at every login
-#   wallpaper --random  switch to another random one now, and go back to a
-#                       random one at every login
+#   wallpaper --random  switch to another random one now, and go back to
+#                       the login screen's (or a random one) at every login
 #   wallpaper --colors  only redo the colours of the current wallpaper
 #
 # The colours go to ~/.cache/wayland-lazy-setup/: colors.rasi, which
@@ -20,11 +26,9 @@
 # read it; open ones are told with OSC 11). Extracted with ImageMagick (pywal is
 # AUR-only).
 #
-# The file manager: gtk.css, which ~/.config/gtk-3.0/gtk.css imports (Thunar;
-# new windows pick it up, open ones keep their colours), and, where Dolphin is
-# installed (kwriteconfig6), the [Colors:*] groups of ~/.config/kdeglobals
-# over /etc/xdg/kdeglobals's Monokai, with a KGlobalSettings signal so open
-# Dolphin windows recolour at once.
+# The GTK apps: gtk.css, which ~/.config/gtk-3.0/gtk.css (Thunar, blueman,
+# nm-connection-editor) and ~/.config/gtk-4.0/gtk.css (pavucontrol) import;
+# new windows pick it up, open ones keep their colours.
 
 set -eu
 
@@ -33,6 +37,8 @@ state=${XDG_STATE_HOME:-$HOME/.local/state}/wayland-lazy-setup
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/wayland-lazy-setup
 chosen=$state/wallpaper # symlink: the image picked with `wallpaper IMAGE`
 shown=$state/shown      # symlink: the image on screen now
+# symlink: the image on the login screen (/usr/local/bin/wayland-lazy-setup-greeter)
+greeted=${WALLPAPER_GREETER:-/var/cache/wayland-lazy-setup-greeter/wallpaper}
 
 # footcolors BG: write $cache/foot.ini, the terminal background BG (rrggbb)
 footcolors() {
@@ -146,12 +152,24 @@ random() {
 		shuf -n 1
 }
 
-# pick: the chosen image, else a random one
+# greeter: the image the login screen showed, if it's still there: the one
+# in $walls by that name (the login screen's are cache-wallpapers' copies of
+# $walls), else the copy itself
+greeter() {
+	g=$(readlink -f "$greeted" 2>/dev/null) && [ -r "$g" ] || return 1
+	if [ -r "$walls/${g##*/}" ]; then
+		readlink -f "$walls/${g##*/}"
+	else
+		printf '%s\n' "$g"
+	fi
+}
+
+# pick: the chosen image, else the login screen's, else a random one
 pick() {
 	if [ -r "$chosen" ]; then
 		readlink -f "$chosen"
 	else
-		random
+		greeter || random
 	fi
 }
 
@@ -175,7 +193,7 @@ show() {
 
 case ${1-} in
 -h | --help)
-	sed -n '2,17s/^# \{0,1\}//p' "$0"
+	sed -n '2,18s/^# \{0,1\}//p' "$0"
 	exit
 	;;
 --colors)

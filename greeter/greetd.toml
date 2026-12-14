@@ -1,0 +1,13 @@
+# /etc/greetd/config.toml, from wayland-lazy-setup (greeter/greetd.toml;
+# install.sh puts it there). greetd runs the login screen on tty1 as the
+# "greeter" user (the greetd package makes it), and after you log in, the
+# session nwg-hello asks it for: the "dwl" session
+# (/usr/share/wayland-sessions/dwl.desktop). pacman keeps this file over
+# upgrades, putting upstream's beside it as config.toml.pacnew.
+
+[terminal]
+vt = 1
+
+[default_session]
+command = "/usr/local/bin/wayland-lazy-setup-greeter"
+user = "greeter"

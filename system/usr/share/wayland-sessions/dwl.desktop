@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=dwl
+Comment=dwl, set up by wayland-lazy-setup
+# The login screen (greetd + nwg-hello) runs this. ~/.local/bin/dwl-session
+# is on PATH only after ~/.zprofile, which greetd doesn't read (only
+# ~/.profile), hence the login zsh. It isn't interactive, so .zprofile
+# doesn't start a dwl of its own as it does on the live image's tty1.
+Exec=zsh -l -c dwl-session
+Type=Application
+DesktopNames=wlr

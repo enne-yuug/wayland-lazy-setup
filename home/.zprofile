@@ -7,9 +7,12 @@ typeset -U path PATH
 path=("$HOME/.local/bin" $path)
 export PATH
 
-# No display manager: logging in on tty1 starts dwl (~/.local/bin/dwl-session).
-# The live image's tty1 autologin lands here too. No `exec`, so if dwl
-# can't start on a machine you're left at a shell on tty1 to see why.
-if [[ -z $WAYLAND_DISPLAY && -z $DISPLAY && $XDG_VTNR == 1 ]]; then
+# Installed machines log in at the login screen, whose "dwl" session runs
+# `zsh -l -c dwl-session`: a login shell, for this file's PATH, but not an
+# interactive one, so the block below leaves the starting to it. The live
+# image has no login screen: its tty1 autologin lands here, at an
+# interactive shell, and this starts dwl (~/.local/bin/dwl-session). No
+# `exec`, so if dwl can't start you're left at a shell on tty1 to see why.
+if [[ -o interactive && -z $WAYLAND_DISPLAY && -z $DISPLAY && $XDG_VTNR == 1 ]]; then
 	dwl-session
 fi

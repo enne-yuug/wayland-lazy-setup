@@ -28,7 +28,7 @@ The sister repo `x11-lazy-setup` (`~/proj/x11-lazy-setup`, finished 2026-12-07) 
 | Launcher | rofi (Arch package, native Wayland) + Papirus-Dark icons | Replaced wmenu on 2026-12-07: app icons, adi1090x type-1/style-3 layout in the bar's colours (`home/.config/rofi/config.rasi`) |
 | Terminal | foot | Native Wayland, light. Set up like Ghostty on the Mac |
 | Browser | Firefox | Real browser for realistic day-to-day testing (native Wayland) |
-| Session start | `dwl` launched from tty1 (`~/.zprofile`) | No display manager; suits autologin in a live image |
+| Session start | login screen on tty1 → `~/.local/bin/dwl-session` (installed systems); live image: tty1 autologin → `~/.zprofile` → `dwl-session` | ly added 10 Dec 2026; replaced 13 Dec 2026 by greetd + nwg-hello (GTK3, maintained, takes a custom layout) in labwc, laid out and styled like the gtklock lock screen (`greeter/`). Its random wallpaper becomes the desktop's. ReGreet was the other maintained option, but its layout is fixed in code and can't look like the lock screen |
 | Wayland tools | wlr-randr, wl-clipboard, grim, slurp, swaybg, xdg-desktop-portal-wlr | wtype dropped: nothing uses it yet |
 | XWayland | no | Decided. dwl's default build has none |
 | Basics | fonts, audio (pipewire), network (NetworkManager) | Keep minimal |

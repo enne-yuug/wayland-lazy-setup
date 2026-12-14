@@ -23,7 +23,7 @@ polkit=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
 
 # Wallpaper: on empty workspaces, behind the 15px gaps, and blurred behind
 # the bar and the terminal, like the Mac's. `wallpaper` picks one (the chosen
-# image, else a random one), colours the launcher, bar and borders after it,
+# image, else the one the login screen showed, else a random one), colours the launcher, bar and borders after it,
 # then becomes swaybg, which scales it to fill each monitor, cropping the
 # edges. `wallpaper IMAGE` switches it. With no image, dwl's
 # root colour shows instead: the same dark tone as the nvim panels

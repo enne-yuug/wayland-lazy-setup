@@ -1,0 +1,117 @@
+#!/bin/sh
+# cache-wallpapers: copy ~/wallpapers where the login screen can read them,
+# with each one's blurred background and bar colour made ahead, so neither
+# the login screen nor the lock screen has to blur anything when it comes up.
+#
+#   cache-wallpapers    bring the cache in line with ~/wallpapers
+#
+# Runs by itself: cache-wallpapers.path (/etc/systemd/user, enabled for
+# every user by install.sh) starts it whenever something in ~/wallpapers
+# changes, and cache-wallpapers.service at each login, for changes made
+# while you were logged out. install.sh runs it once when it sets up.
+#
+# The cache, /usr/local/share/backgrounds/wayland-lazy-setup (yours: made
+# by install.sh, not on the live ISO, which has no login screen):
+#   NAME              a copy of ~/wallpapers/NAME, its time kept
+#   blurred/NAME.jpg  its background: half size, blurred, darkened 30%
+#   colors/NAME       the bar's colour for it (rrggbb)
+# Only images that are new or changed (another size or time than the copy)
+# are copied and blurred again; images gone from ~/wallpapers go from the
+# cache. Everything else is left alone.
+#
+# Read by /usr/local/bin/wayland-lazy-setup-greeter (a random NAME, with its
+# blurred/ and colors/) and ~/.local/bin/lock (blurred/ of the wallpaper on
+# screen).
+
+walls=${WALLPAPER_DIR:-$HOME/wallpapers}
+cache=${WALLPAPER_CACHE:-/usr/local/share/backgrounds/wayland-lazy-setup}
+
+# no cache to fill (the live ISO, or install.sh hasn't made it)
+[ -d "$cache" ] && [ -w "$cache" ] || exit 0
+[ -d "$walls" ] || exit 0
+mkdir -p "$cache/blurred" "$cache/colors" || exit 1
+
+# images: the image files in $walls, one name per line
+images() {
+	find -L "$walls" -maxdepth 1 -type f \( -iname '*.jpg' -o -iname '*.jpeg' \
+		-o -iname '*.png' -o -iname '*.webp' \) -printf '%f\n' 2>/dev/null | LC_ALL=C sort
+}
+
+# state: every image's name, size and time, to tell when $walls changes
+state() {
+	find -L "$walls" -maxdepth 1 -type f -printf '%f %s %T@\n' 2>/dev/null | LC_ALL=C sort
+}
+
+# barbg IMAGE: the bar's colour (rrggbb) for IMAGE, worked out as
+# ~/.local/bin/wallpaper's colors() does: the darkest of its 8 dominant
+# colours, darkened until text reads on it. Keep the two in step.
+barbg() {
+	magick "$1[0]" -resize 128x128 -colors 8 -depth 8 -format %c histogram:info:- |
+		awk '
+		function hex(s, i) { return index("0123456789abcdef", tolower(substr(s, i, 1))) - 1 }
+		function byte(s, i) { return hex(s, i) * 16 + hex(s, i + 1) }
+		function lum(r, g, b) { return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 }
+		function clamp(v) { return v < 0 ? 0 : (v > 255 ? 255 : int(v + 0.5)) }
+		{
+			match($0, /#[0-9A-Fa-f]{6}/)
+			h = substr($0, RSTART + 1, 6)
+			n++; R[n] = byte(h, 1); G[n] = byte(h, 3); B[n] = byte(h, 5)
+			L[n] = lum(R[n], G[n], B[n])
+		}
+		END {
+			if (!n) exit 1
+			d = 1
+			for (i = 1; i <= n; i++)
+				if (L[i] < L[d]) d = i
+			t = L[d] > 0.12 ? 1 - 0.12 / L[d] : 0
+			printf "%02x%02x%02x\n", clamp(R[d] * (1 - t)), clamp(G[d] * (1 - t)), clamp(B[d] * (1 - t))
+		}'
+}
+
+# sync: one pass over $walls
+sync() {
+	# gone from $walls: out of the cache
+	find "$cache" -maxdepth 1 -type f -printf '%f\n' | while IFS= read -r name; do
+		[ -f "$walls/$name" ] && continue
+		echo "cache-wallpapers: - $name"
+		rm -f "$cache/$name" "$cache/blurred/$name.jpg" "$cache/colors/$name"
+	done
+	# new or changed: copied, blurred and coloured; the rest untouched
+	images | while IFS= read -r name; do
+		src=$walls/$name
+		if [ "$(stat -Lc '%s %Y' "$src")" = "$(stat -c '%s %Y' "$cache/$name" 2>/dev/null)" ] &&
+			[ -s "$cache/blurred/$name.jpg" ] && [ -s "$cache/colors/$name" ]; then
+			continue
+		fi
+		echo "cache-wallpapers: + $name"
+		rm -f "$cache/blurred/$name.jpg" "$cache/colors/$name"
+		# the blur as the lock screen always made it: at half size (GTK scales
+		# it back up, which the blur hides), darkened so the text stands out
+		if magick -define jpeg:size=1920x1920 "$src[0]" -thumbnail '960x960^' \
+			-blur 0x7 -fill black -colorize 30% -quality 92 "$cache/blurred/.$name.tmp.jpg" &&
+			c=$(barbg "$src") && [ -n "$c" ]; then
+			printf '%s\n' "$c" >"$cache/colors/$name"
+			mv "$cache/blurred/.$name.tmp.jpg" "$cache/blurred/$name.jpg"
+			# the copy last, its time kept: it marks the image as done
+			cp -pL "$src" "$cache/.$name.tmp" && mv "$cache/.$name.tmp" "$cache/$name"
+		else
+			echo "cache-wallpapers: can't read $name as an image; skipped" >&2
+			rm -f "$cache/$name" "$cache/colors/$name"
+		fi
+		rm -f "$cache/blurred/.$name.tmp.jpg" "$cache/.$name.tmp"
+	done
+	chmod -R a+rX "$cache"
+}
+
+# A file still being copied in: wait until $walls holds still for a second,
+# and go round again if it changed during a pass
+before=$(state)
+while :; do
+	sleep 1
+	now=$(state)
+	[ "$now" = "$before" ] || { before=$now; continue; }
+	sync
+	after=$(state)
+	[ "$after" = "$before" ] && break
+	before=$after
+done

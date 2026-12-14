@@ -1,0 +1,147 @@
+/*
+ * wayland-lazy-setup: the login screen's look
+ * (/etc/nwg-hello/wayland-lazy-setup.css; wayland-lazy-setup.ui is its
+ * layout). The lock screen's look (~/.config/gtklock/style.css), and kept
+ * in step with it. /usr/local/bin/wayland-lazy-setup-greeter puts the
+ * wallpaper's colours in front of this file, under the lock screen's names
+ * (lock_bg, the bar's colour for that wallpaper; lock_fg, its text;
+ * lock_sel, MACOS_GREEN), with the blurred, darkened wallpaper as the
+ * window's background, so this file only uses those names.
+ *
+ * Depth comes from light falling from above: the disc is lit at the top,
+ * shaded at the bottom and casts a soft shadow down onto the wallpaper; the
+ * password field is pressed in.
+ */
+
+window {
+	background-size: cover;
+	background-position: center;
+	background-repeat: no-repeat;
+	color: @lock_fg;
+	font-family: "GoMono Nerd Font";
+}
+
+/* the date over a big clock */
+#form-wrapper #date-label {
+	font-size: 17px;
+	color: alpha(@lock_fg, 0.85);
+	text-shadow: 0 1px 6px alpha(black, 0.6);
+}
+#form-wrapper #clock-label {
+	font-size: 88px;
+	font-weight: bold;
+	color: @lock_fg;
+	text-shadow: 0 3px 18px alpha(black, 0.55), 0 1px 2px alpha(black, 0.5);
+	margin-bottom: 36px;
+}
+
+/* the raised disc, with a person in it */
+#form-wrapper #lock-disc {
+	min-width: 124px;
+	min-height: 124px;
+	margin: 12px 40px 0 40px; /* room for its shadow */
+	border-radius: 999px;
+	border: 1px solid alpha(white, 0.10);
+	background-color: @lock_bg;
+	background-image: radial-gradient(circle farthest-corner at 50% 22%,
+		shade(@lock_bg, 2.3), @lock_bg 60%, shade(@lock_bg, 0.7));
+	box-shadow:
+		0 24px 48px 4px alpha(black, 0.70),     /* cast shadow, wide */
+		0 8px 14px alpha(black, 0.55),          /* cast shadow, close */
+		inset 0 2px 1px alpha(white, 0.22),     /* lit top edge */
+		inset 0 -12px 24px alpha(black, 0.45);  /* shaded underside */
+}
+#form-wrapper #user-icon {
+	color: @lock_fg; /* a symbolic icon: drawn in this colour */
+	-gtk-icon-shadow: 0 2px 4px alpha(black, 0.55);
+}
+
+/* the user name where the lock screen says "Locked": a list (for more
+ * than one user) that looks like plain text */
+#form-wrapper #user-box {
+	margin: 12px 0 16px 0;
+}
+#form-wrapper #user-box button,
+#form-wrapper #user-box button:hover,
+#form-wrapper #user-box button:checked {
+	min-height: 0;
+	padding: 2px 10px;
+	border: none;
+	border-radius: 999px;
+	background: none;
+	box-shadow: none;
+	color: alpha(@lock_fg, 0.75);
+	font-size: 13px;
+	text-shadow: 0 1px 4px alpha(black, 0.6);
+}
+#form-wrapper #user-box button:hover {
+	background-color: alpha(@lock_bg, 0.45);
+}
+#form-wrapper #user-box arrow {
+	min-width: 0;
+	min-height: 0;
+	-gtk-icon-source: none;
+}
+/* the list, when it opens */
+menu, .menu {
+	background-color: @lock_bg;
+	color: @lock_fg;
+	font-family: "GoMono Nerd Font";
+}
+menuitem:hover {
+	background-color: @lock_sel;
+	color: @lock_bg;
+}
+
+/* the password field: a pill pressed into the screen */
+#form-wrapper #password-entry {
+	min-height: 38px;
+	padding: 0 18px;
+	border-radius: 999px;
+	border: 1px solid alpha(white, 0.08);
+	background-color: alpha(@lock_bg, 0.80);
+	background-image: none;
+	color: @lock_fg;
+	caret-color: @lock_sel;
+	box-shadow:
+		inset 0 2px 6px alpha(black, 0.50),
+		0 1px 0 alpha(white, 0.08);
+	outline: none;
+}
+#form-wrapper #password-entry:focus {
+	border-color: alpha(white, 0.18);
+}
+#form-wrapper #password-entry image {
+	color: alpha(@lock_fg, 0.6);
+}
+
+/* "Login failed" */
+#form-wrapper #message-label {
+	margin-top: 8px;
+	color: #F92672; /* Monokai red */
+	font-weight: bold;
+	text-shadow: 0 1px 4px alpha(black, 0.6);
+}
+
+/* Sleep, Restart, Shut Down: quiet, along the bottom */
+#power-box {
+	margin-bottom: 40px;
+}
+#power-box #power-button {
+	padding: 10px 14px;
+	border: none;
+	border-radius: 14px;
+	background: none;
+	box-shadow: none;
+	color: alpha(@lock_fg, 0.75);
+	font-size: 12px;
+	text-shadow: 0 1px 4px alpha(black, 0.6);
+	opacity: 0.85;
+}
+#power-box #power-button:hover {
+	background-color: alpha(@lock_bg, 0.55);
+	opacity: 1;
+}
+#power-box #power-button image {
+	-gtk-icon-shadow: 0 2px 4px alpha(black, 0.55);
+}

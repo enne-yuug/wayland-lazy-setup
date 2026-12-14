@@ -192,7 +192,7 @@ useradd -R "$ROOTFS" -m -u 1000 -U -G wheel -s /usr/bin/zsh "$LIVE_USER"
 usermod -R "$ROOTFS" -p '' "$LIVE_USER" # no password, like releng's root
 
 step "Root: install.sh --root"
-# --live: Thunar (above) instead of disk-packages.txt's Dolphin
+# --live: leaves out disk-packages.txt (the ly greeter)
 "$REPO/install.sh" --root "$ROOTFS" --user "$LIVE_USER" --yes --live
 
 # the test script (image only, like its tools); install keeps the x bit
