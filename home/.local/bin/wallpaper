@@ -29,6 +29,14 @@
 # The GTK apps: gtk.css, which ~/.config/gtk-3.0/gtk.css (Thunar, blueman,
 # nm-connection-editor) and ~/.config/gtk-4.0/gtk.css (pavucontrol) import;
 # new windows pick it up, open ones keep their colours.
+#
+# Colour management, only on a machine that has a profile for its screen at
+# ~/.local/share/icc/display.icc (none ships with this repo; a symlink to a
+# measured one, e.g. from a Notebookcheck review of the laptop): the
+# wallpaper is shown converted from sRGB to that profile (a cached copy in
+# $cache), and so are all the colours above, as Firefox does with
+# gfx.color_management.display_profile. On a narrow-gamut laptop panel that
+# undoes the washed-out look. Colours are still read from the original image.
 
 set -eu
 
@@ -39,6 +47,77 @@ chosen=$state/wallpaper # symlink: the image picked with `wallpaper IMAGE`
 shown=$state/shown      # symlink: the image on screen now
 # symlink: the image on the login screen (/usr/local/bin/wayland-lazy-setup-greeter)
 greeted=${WALLPAPER_GREETER:-/var/cache/wayland-lazy-setup-greeter/wallpaper}
+icc=${WALLPAPER_ICC:-${XDG_DATA_HOME:-$HOME/.local/share}/icc/display.icc}
+
+# managed: true if this machine has a display profile (and lcms2's tificc,
+# which ImageMagick pulls in)
+managed() {
+	[ -r "$icc" ] && command -v tificc >/dev/null
+}
+
+# icc_image IMAGE: print a copy of IMAGE converted to the display profile
+# (made once, kept until another image or profile replaces it), or IMAGE
+# itself without a profile or if converting fails
+icc_image() {
+	managed || { printf '%s\n' "$1"; return 0; }
+	key=$(printf '%s\n' "$1" "$(stat -Lc %Y "$1")" "$(readlink -f "$icc")" \
+		"$(stat -Lc %Y "$icc")" | md5sum | cut -c1-16)
+	out=$cache/icc-wallpaper-$key.jpg
+	if [ ! -r "$out" ]; then
+		mkdir -p "$cache"
+		tmp=$cache/icc-wallpaper.$$
+		# relative colorimetric, as Firefox: in-gamut colours exact, the rest
+		# clipped to the panel's
+		if magick "$1[0]" -strip -depth 8 -type TrueColor -compress none "$tmp.in.tif" &&
+			tificc -t1 -o"$icc" "$tmp.in.tif" "$tmp.out.tif" &&
+			magick "$tmp.out.tif" -strip -quality 95 "$tmp.jpg"; then
+			rm -f "$cache"/icc-wallpaper-*.jpg
+			mv "$tmp.jpg" "$out"
+		else
+			echo "wallpaper: couldn't convert $1 to $icc" >&2
+			out=$1
+		fi
+		rm -f "$tmp.in.tif" "$tmp.out.tif" "$tmp.jpg"
+	fi
+	printf '%s\n' "$out"
+}
+
+# icc_colors FILE...: convert every #rrggbb in the FILEs (any alpha after it
+# stays) from sRGB to the display profile, in place. Leaves them as they are
+# without a profile or if converting fails.
+icc_colors() {
+	managed || return 0
+	hexes=$(grep -oh '#[0-9A-Fa-f]\{6\}' "$@" | tr A-F a-f | sort -u)
+	[ -n "$hexes" ] || return 0
+	tmp=$cache/icc-colors.$$
+	# one pixel per colour, in order, through tificc, read back in order
+	# shellcheck disable=SC2046
+	if magick $(printf 'xc:%s ' $hexes) +append -depth 8 -type TrueColor \
+		-compress none "$tmp.in.tif" &&
+		tificc -t1 -o"$icc" "$tmp.in.tif" "$tmp.out.tif" &&
+		magick "$tmp.out.tif" -depth 8 txt:- |
+		awk 'NR > 1 { match($0, /#[0-9A-Fa-f]{6}/); print tolower(substr($0, RSTART, 7)) }' >"$tmp.new" &&
+		[ "$(wc -l <"$tmp.new")" -eq "$(printf '%s\n' $hexes | wc -l)" ]; then
+		printf '%s\n' $hexes >"$tmp.old"
+		for f in "$@"; do
+			# one pass, so a new colour is never converted again
+			awk 'FNR == NR { if (FILENAME == ARGV[1]) old[++n] = $0; next }
+			FILENAME == ARGV[2] { map[old[FNR]] = $0; next }
+			{
+				line = $0; res = ""
+				while (match(line, /#[0-9A-Fa-f]{6}/)) {
+					h = tolower(substr(line, RSTART, 7))
+					res = res substr(line, 1, RSTART - 1) (h in map ? map[h] : substr(line, RSTART, 7))
+					line = substr(line, RSTART + 7)
+				}
+				print res line
+			}' "$tmp.old" "$tmp.new" "$f" >"$f.icc" && mv "$f.icc" "$f"
+		done
+	else
+		echo "wallpaper: couldn't convert the colours to $icc" >&2
+	fi
+	rm -f "$tmp.in.tif" "$tmp.out.tif" "$tmp.new" "$tmp.old"
+}
 
 # footcolors BG: write $cache/foot.ini, the terminal background BG (rrggbb)
 footcolors() {
@@ -127,6 +206,9 @@ colors() {
 			# for the file manager: background, alternate, text, dim text, accent
 			printf "%s %s %s %s %s\n", bg, bgalt, fg, dim, sel >pal
 		}' img="$1" dwl="$cache/dwl-colors.new" pal="$cache/palette.new" >"$cache/colors.rasi.new"
+	# to the display profile, if this machine has one; the foot and GTK
+	# colours come from these
+	icc_colors "$cache/colors.rasi.new" "$cache/dwl-colors.new" "$cache/palette.new"
 	# renamed into place: rofi and dwl never read half a file
 	mv "$cache/colors.rasi.new" "$cache/colors.rasi"
 	mv "$cache/dwl-colors.new" "$cache/dwl-colors"
@@ -186,7 +268,8 @@ show() {
 	if [ -n "${WAYLAND_DISPLAY-}" ]; then
 		# the new swaybg draws before the old one goes, so no flash
 		old=$(pgrep -u "$(id -u)" -x swaybg || true)
-		setsid -f swaybg -m fill -i "$1" </dev/null >/dev/null 2>&1
+		shown_img=$(icc_image "$1")
+		setsid -f swaybg -m fill -i "$shown_img" </dev/null >/dev/null 2>&1
 		[ -z "$old" ] || { sleep 0.5; kill $old 2>/dev/null || true; }
 	fi
 }
@@ -214,7 +297,7 @@ case ${1-} in
 	[ -n "$img" ] || exit 0 # dwl's root colour shows instead
 	colors "$img" || echo "wallpaper: couldn't read colours from $img" >&2
 	mark "$img"
-	exec swaybg -m fill -i "$img" </dev/null
+	exec swaybg -m fill -i "$(icc_image "$img")" </dev/null
 	;;
 -*)
 	echo "wallpaper: unknown option $1 (see --help)" >&2
