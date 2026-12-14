@@ -1,0 +1,124 @@
+/* ~/.config/gtk-4.0/gtk.css: GTK4 apps (pavucontrol, Settings > Sound) in
+ * the terminal's look, as ~/.config/gtk-3.0/gtk.css does for GTK3: the
+ * wallpaper's background at 85%, so dwl blurs the wallpaper behind it like
+ * foot, Monokai text, green accents. The colours (lazy_bg, lazy_view,
+ * lazy_bg_alt, lazy_fg, lazy_fg_dim, lazy_sel, lazy_sel_fg) are the same
+ * file GTK3 imports, written by ~/.local/bin/wallpaper; new windows pick up
+ * a new wallpaper's colours.
+ *
+ * The path is relative to this file: it assumes the default
+ * XDG_CACHE_HOME (~/.cache). */
+
+@import url("../../.cache/wayland-lazy-setup/gtk.css");
+
+/* GTK's own dark theme (settings.ini) with these colours on top */
+
+window.background,
+dialog,
+messagedialog .dialog-contents {
+	background-color: @lazy_bg;
+	color: @lazy_fg;
+}
+
+/* header bar, tabs, lists: see-through onto the window, so it stays evenly
+ * translucent */
+headerbar,
+headerbar:backdrop,
+notebook > header,
+notebook > stack:not(:only-child),
+scrolledwindow,
+viewport,
+list,
+listview,
+.view,
+frame > border {
+	background: transparent;
+	color: @lazy_fg;
+	border-color: @lazy_bg_alt;
+	box-shadow: none;
+}
+row:hover {
+	background-color: alpha(@lazy_bg_alt, 0.6);
+}
+row:selected,
+*:selected {
+	background-color: @lazy_sel;
+	color: @lazy_sel_fg;
+}
+separator {
+	background-color: @lazy_bg_alt;
+}
+.dim-label,
+label.dim-label {
+	color: @lazy_fg_dim;
+	opacity: 1;
+}
+
+/* tabs: the open one underlined in the accent, like the selected workspace */
+notebook > header tab {
+	color: @lazy_fg_dim;
+}
+notebook > header tab:checked {
+	color: @lazy_fg;
+	box-shadow: inset 0 -3px @lazy_sel;
+}
+
+/* buttons, entries, drop-downs */
+button,
+dropdown > button,
+combobox > box > button,
+entry,
+spinbutton {
+	background-image: none;
+	background-color: @lazy_bg_alt;
+	color: @lazy_fg;
+	border-color: transparent;
+	box-shadow: none;
+}
+button:hover,
+dropdown > button:hover {
+	background-color: shade(@lazy_bg_alt, 1.25);
+}
+button:checked,
+togglebutton:checked {
+	background-color: @lazy_sel;
+	color: @lazy_sel_fg;
+}
+entry:focus-within {
+	outline-color: @lazy_sel;
+}
+
+/* volume sliders and level meters in the accent */
+scale trough,
+levelbar trough,
+progressbar trough {
+	background-color: @lazy_bg_alt;
+	border-color: transparent;
+}
+scale highlight,
+levelbar block.filled,
+progressbar progress {
+	background-color: @lazy_sel;
+	border-color: transparent;
+}
+scale slider {
+	background-color: @lazy_fg;
+	border-color: transparent;
+}
+switch:checked,
+checkbutton check:checked,
+checkbutton radio:checked {
+	background-color: @lazy_sel;
+	color: @lazy_sel_fg;
+}
+
+/* menus and popovers */
+popover > contents,
+popover > arrow {
+	background-color: @lazy_bg_alt;
+	color: @lazy_fg;
+}
+popover modelbutton:hover {
+	background-color: @lazy_sel;
+	color: @lazy_sel_fg;
+}

@@ -1,0 +1,117 @@
+#!/bin/sh
+# wifi: pick a Wi-Fi network in rofi (Settings > Wi-Fi, or run `wifi`),
+# through NetworkManager's nmcli. The strongest networks first, with their
+# signal and a lock on secured ones; the one you're on is ticked. A network
+# you've used before connects straight away; a new secured one asks for its
+# password (and asks again if the saved one stops working). On top: turn
+# Wi-Fi on or off, disconnect, look again, and "More" for nm-connection-
+# editor (hidden networks, enterprise Wi-Fi, VPN, mobile broadband).
+#
+# rofi looks the same as the launcher (~/.config/rofi/config.rasi), with
+# dwl's blur behind it.
+
+set -u
+
+say() { # say MESSAGE: show it until a key is pressed
+	rofi -e "$1" >/dev/null 2>&1
+}
+password() { # password SSID: ask for it; empty if cancelled
+	rofi -dmenu -password -l 0 -p "password" -mesg "Wi-Fi password for $1" \
+		-theme-str 'window { height: 140px; } listview { enabled: false; }' </dev/null
+}
+
+command -v nmcli >/dev/null || { say "NetworkManager (nmcli) isn't installed"; exit 1; }
+
+# networks RESCAN: "signal|security|ssid" lines, strongest first, each name
+# once, no hidden (nameless) ones. -t writes ':' in names as '\:'.
+networks() {
+	nmcli -t -f SIGNAL,SECURITY,SSID device wifi list --rescan "$1" 2>/dev/null |
+		sed 's/\\:/\x01/g' |
+		awk -F: '$3 != "" && !seen[$3]++ { print $1 "|" $2 "|" $3 }' |
+		sed 's/\x01/:/g' | sort -t'|' -k1,1nr
+}
+
+rescan=auto
+while :; do
+	on=$(nmcli -t radio wifi 2>/dev/null)
+	current=$(nmcli -t -f ACTIVE,SSID device wifi list --rescan no 2>/dev/null |
+		sed -n 's/^yes://p' | sed 's/\\:/:/g' | head -n 1)
+
+	# the actions, then the networks; rofi hands back the row's number
+	if [ "$on" = enabled ]; then
+		actions="󰖪  Turn Wi-Fi off"
+		[ -n "$current" ] && actions="$actions
+󰤭  Disconnect from $current"
+		actions="$actions
+󰑐  Look again"
+		list=$(networks "$rescan")
+	else
+		actions="󰖩  Turn Wi-Fi on"
+		list=
+	fi
+	actions="$actions
+󰒓  More: hidden, enterprise, VPN, mobile broadband"
+	nact=$(printf '%s\n' "$actions" | wc -l)
+
+	row=$( {
+		printf '%s\n' "$actions"
+		[ -z "$list" ] || printf '%s\n' "$list" | awk -F'|' -v cur="$current" '{
+			bars = $1 >= 75 ? "󰤨" : $1 >= 50 ? "󰤥" : $1 >= 25 ? "󰤢" : "󰤟"
+			lock = ($2 != "" && $2 != "--") ? "" : " "
+			mark = $3 == cur ? "" : " "
+			print bars "  " lock "  " mark "  " $3
+		}'
+	} | rofi -dmenu -i -no-custom -format i -p "wifi" ${current:+-mesg "Connected to $current"}) || exit 0
+
+	if [ "$row" -lt "$nact" ]; then
+		case $(printf '%s\n' "$actions" | sed -n "$((row + 1))p") in
+		*"Turn Wi-Fi off") nmcli radio wifi off; exit 0 ;;
+		*"Turn Wi-Fi on")
+			nmcli radio wifi on
+			rescan=yes
+			sleep 3 # give it a moment to find the networks
+			;;
+		*"Disconnect from "*)
+			nmcli connection down id "$current" >/dev/null 2>&1
+			exit 0
+			;;
+		*"Look again") rescan=yes ;;
+		*"More: "*) exec nm-connection-editor ;;
+		esac
+		continue
+	fi
+
+	line=$(printf '%s\n' "$list" | sed -n "$((row - nact + 1))p")
+	sec=${line#*|} sec=${sec%%|*}
+	ssid=${line#*|*|}
+	[ "$ssid" = "$current" ] && exit 0
+
+	# used before: its saved connection, with its saved password
+	if nmcli -t -f NAME connection show | grep -qxF "$ssid"; then
+		nmcli connection up id "$ssid" >/dev/null 2>&1 && exit 0
+		# the saved password is wrong now (or never was saved): ask again
+		pw=$(password "$ssid")
+		[ -n "$pw" ] || exit 0
+		nmcli connection modify id "$ssid" wifi-sec.psk "$pw" >/dev/null 2>&1 &&
+			nmcli connection up id "$ssid" >/dev/null 2>&1 && exit 0
+		say "Couldn't connect to $ssid"
+		exit 1
+	fi
+
+	case $sec in
+	"" | --) err=$(nmcli device wifi connect "$ssid" 2>&1) && exit 0 ;;
+	*802.1X*)
+		say "$ssid uses enterprise sign-in: set it up under More"
+		exit 1
+		;;
+	*)
+		pw=$(password "$ssid")
+		[ -n "$pw" ] || exit 0
+		err=$(nmcli device wifi connect "$ssid" password "$pw" 2>&1) && exit 0
+		# a wrong password leaves a connection behind that would never work
+		nmcli connection delete id "$ssid" >/dev/null 2>&1
+		;;
+	esac
+	say "Couldn't connect to $ssid: ${err#Error: }"
+	exit 1
+done

@@ -546,6 +546,25 @@ enable_network() {
 	as_root systemctl enable --now "$unit"
 }
 
+# enable_settings_services: what the settings tools (~/.local/bin/settings,
+# packages.txt) drive: Bluetooth (blueman) and mobile broadband
+# (ModemManager, for NetworkManager). In a live image too.
+enable_settings_services() {
+	local unit
+	for unit in bluetooth.service ModemManager.service; do
+		if [[ ! -e $ROOT/usr/lib/systemd/system/$unit ]] && ((!DRY_RUN)); then
+			warn "$unit isn't installed (packages.txt), so it's left off"
+			continue
+		fi
+		if [[ -n $ROOT ]]; then
+			as_root systemctl --root="$ROOT" enable "$unit"
+		elif ! systemctl is-enabled --quiet "$unit" 2>/dev/null; then
+			info "settings: enabling $unit"
+			as_root systemctl enable --now "$unit"
+		fi
+	done
+}
+
 configure() {
 	step "Config"
 	place_home
@@ -553,6 +572,7 @@ configure() {
 	place_system
 	set_shell
 	enable_network
+	enable_settings_services
 }
 
 # ---------------------------------------------------------------- user tools

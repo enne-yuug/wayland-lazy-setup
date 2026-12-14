@@ -261,3 +261,8 @@ Not verified yet (needs Arch):
 - `image/build.sh` and the ISO in QEMU with software rendering.
 
 Next: a real build on Arch hardware; then tune the looks against the Mac side by side.
+
+## Settings (12 Dec 2026)
+
+The user wanted a graphical settings app ("Settings" with a gear in rofi: Wi-Fi, audio, Bluetooth, cellular). GNOME Settings was tried first and dropped the same day: it pulls in gnome-shell's libraries, which goes against the suckless spirit of the setup, and KDE's System Settings is as heavy (plasma-workspace). Decided: a rofi menu (`~/.local/bin/settings`) of small separate tools, all translucent with blur: Wi-Fi in rofi (`~/.local/bin/wifi`, nmcli), blueman, pavucontrol, nm-connection-editor. In `packages.txt`, so the live ISO has them too.
+

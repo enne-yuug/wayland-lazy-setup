@@ -41,6 +41,17 @@ udisks2
 tumbler             # thumbnails
 ffmpegthumbnailer   # video thumbnails
 
+# --- Settings (the gear in rofi, ~/.local/bin/settings): small separate
+#     tools instead of a desktop's settings app, GTK and translucent like
+#     the terminal
+blueman             # Bluetooth (blueman-manager; blueman-applet pairs, dwl-startup)
+bluez               # the Bluetooth daemon (enabled by install.sh)
+bluez-utils
+pavucontrol         # sound: outputs, inputs, per-app volume
+nm-connection-editor  # wired, VPN, hidden and enterprise Wi-Fi, mobile broadband
+modemmanager        # mobile broadband / SIM cards (enabled by install.sh)
+polkit-gnome        # asks for your password when a setting needs root (dwl-startup)
+
 # --- fonts: GoMono Nerd Font is the Mac's terminal/bar font
 ttf-go-nerd
 noto-fonts

@@ -13,6 +13,14 @@ dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
 # session (loginctl lock-session). dwl stops it on exit, with the rest.
 swayidle -w before-sleep lock lock lock &
 
+# Helpers for the settings tools (~/.local/bin/settings): blueman-applet
+# answers Bluetooth pairing requests (PIN prompts) for blueman-manager
+# (dwl's bar has no tray, so only its dialogs show), and the polkit agent
+# asks for your password when a setting needs root.
+command -v blueman-applet >/dev/null && blueman-applet &
+polkit=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
+[ -x "$polkit" ] && "$polkit" &
+
 # Wallpaper: on empty workspaces, behind the 15px gaps, and blurred behind
 # the bar and the terminal, like the Mac's. `wallpaper` picks one (the chosen
 # image, else a random one), colours the launcher, bar and borders after it,

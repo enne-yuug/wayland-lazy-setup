@@ -1,0 +1,47 @@
+#!/bin/sh
+# settings: "Settings" in rofi (the gear): a rofi menu of small, separate
+# tools, in place of a desktop's settings app. Each is a plain GTK program,
+# translucent with dwl's blur behind it like the terminal
+# (~/.config/gtk-3.0/gtk.css, ~/.config/gtk-4.0/gtk.css), or rofi itself.
+#
+#   Wi-Fi            ~/.local/bin/wifi (rofi + nmcli)
+#   Bluetooth        blueman-manager
+#   Sound            pavucontrol
+#   Network          nm-connection-editor: wired, VPN, hidden Wi-Fi
+#   Mobile network   nm-connection-editor's mobile broadband set-up
+#
+# `settings NAME` opens one directly (wifi, bluetooth, sound, network,
+# mobile).
+
+open() {
+	case $1 in
+	wifi) exec wifi ;;
+	bluetooth) exec blueman-manager ;;
+	sound) exec pavucontrol ;;
+	network) exec nm-connection-editor ;;
+	mobile) exec nm-connection-editor --create --type=gsm ;;
+	*)
+		echo "settings: no $1 (wifi, bluetooth, sound, network, mobile)" >&2
+		exit 1
+		;;
+	esac
+}
+
+[ $# -eq 0 ] || open "$1"
+
+# "label\0icon\x1fname": rofi shows the icon (Papirus-Dark) beside the label
+row=$(printf '%b\n' \
+	'Wi-Fi\0icon\037network-wireless' \
+	'Bluetooth\0icon\037bluetooth' \
+	'Sound\0icon\037multimedia-volume-control' \
+	'Network: wired, VPN\0icon\037network-wired' \
+	'Mobile network\0icon\037modem' |
+	rofi -dmenu -i -no-custom -show-icons -format i -p "settings") || exit 0
+
+case $row in
+0) open wifi ;;
+1) open bluetooth ;;
+2) open sound ;;
+3) open network ;;
+4) open mobile ;;
+esac
