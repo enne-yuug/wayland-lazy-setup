@@ -30,6 +30,15 @@ xdg-desktop-portal-wlr  # screen sharing in Firefox
 firefox
 brightnessctl
 
+# --- file manager, Super+E: Thunar, tabs + split view (F3); light, GTK3,
+#     translucent with blur in the wallpaper's colours
+#     (~/.config/gtk-3.0/gtk.css, filled by ~/.local/bin/wallpaper)
+thunar
+gvfs                # trash, and mounting USB sticks and SD cards from the sidebar
+udisks2
+tumbler             # thumbnails
+ffmpegthumbnailer   # video thumbnails
+
 # --- fonts: GoMono Nerd Font is the Mac's terminal/bar font
 ttf-go-nerd
 noto-fonts

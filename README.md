@@ -145,7 +145,7 @@ and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
 | JankyBorders + macOS windows | dwl with scenefx | 5px borders, green on the focused window and a translucent dark one on the rest. 10px rounded corners and soft shadows on every window. |
 | Ghostty | foot | GoMono Nerd Font, the Monokai palette on the bar's background colour (from the wallpaper, so they match), orange cursor, 20/10px padding, 90% opacity (cells with their own background too, so nvim's floats and sidebars are see-through), the wallpaper blurred behind it, 10000 lines of scrollback (Shift+PgUp/PgDn, mouse wheel), Ctrl+=/−/0 zoom, Shift+Enter sends `ESC CR` like your Ghostty keybind, `COLORTERM=truecolor`. |
 | Firefox | Firefox | Super+B opens a new window on this workspace, like Cmd+B in dwmac. Links and "show in folder" go to Firefox and the file manager (`system/etc/xdg/mimeapps.list`). |
-| Finder | Dolphin (installed) / Thunar (live ISO) | Super+E, like Cmd+E in dwmac. Tabs and split view (Dolphin F3, Thunar F3 too). Both follow the wallpaper's colours (see Wallpaper), Thunar translucent with blur like foot. |
+| Finder | Thunar | Super+E, like Cmd+E in dwmac. Tabs and split view (F3). Follows the wallpaper's colours (see Wallpaper), translucent with blur like foot. Light (GTK3), instead of Dolphin and its KDE libraries. |
 | Spotlight | rofi (`~/.config/rofi/config.rasi`) | Super+Space. A centred box with app icons (Papirus-Dark), fuzzy search, coloured from the current wallpaper (Monokai until then), 90% opaque with the wallpaper blurred behind it and 10px corners. Layout from adi1090x's type-1/style-3, sized as a share of the screen (20.8% × 28.1%: 400×303 at 1080p). |
 | zsh + zplug | zsh + pacman plugins | The same `.zshrc`: powerlevel10k with your `.p10k.zsh`, autosuggestions, syntax highlighting, vi mode with `jk`, cursor shapes. |
 | `~/.config/nvim` | `home/.config/nvim` | Copied verbatim, plus two Linux-only tweaks (below). Plugins are pinned by `lazy-lock.json`; the Python REPL stack and LSPs are pre-installed. |
@@ -166,7 +166,7 @@ Super is the Mac's Cmd.
 |---|---|---|
 | Super+Return | terminal (foot) | dwmac |
 | Super+B | new Firefox window | dwmac (Cmd+B) |
-| Super+E | file manager: Dolphin, or Thunar on the live ISO | dwmac (Cmd+E opens Finder) |
+| Super+E | file manager: Thunar | dwmac (Cmd+E opens Finder) |
 | Super+Q | close window | dwmac |
 | Super+J / K | focus next / previous (no wrap) | dwmac |
 | Super+H / L | master area −5% / +5% | dwmac |

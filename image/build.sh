@@ -4,8 +4,8 @@
 # sets up, nvim's plugins and language servers included, so it works offline.
 # It also carries the laptop test tools in image/test-packages.txt (image only),
 # with Bluetooth and the smart card daemon enabled, the test script
-# image/presale-test (as `presale-test`), and Thunar from
-# image/live-packages.txt in place of the installed systems' Dolphin.
+# image/presale-test (as `presale-test`), and any image-only extras in
+# image/live-packages.txt (none at the moment).
 #
 #   sudo ./image/build.sh                               # ISO in ./out/
 #   sudo ./image/build.sh -o /run/media/$USER/Ventoy    # straight onto the stick
@@ -131,7 +131,7 @@ sed -i '/^grml-zsh-config$/d' "$PROFILE/packages.x86_64"
 grep -qx sudo "$PROFILE/packages.x86_64" || echo sudo >>"$PROFILE/packages.x86_64"
 
 # image-only packages: the laptop test tools (image/test-packages.txt) and
-# the live desktop's extras (image/live-packages.txt: Thunar). mkarchiso
+# the live desktop's extras (image/live-packages.txt, empty now). mkarchiso
 # installs the profile's package list, so they go there, once each. Names
 # are checked against pacman first, so a typo stops the build now, not after
 # the root is built.

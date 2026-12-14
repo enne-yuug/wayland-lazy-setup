@@ -61,44 +61,14 @@ gtkcolors() {
 	mv "$cache/gtk.css.new" "$cache/gtk.css"
 }
 
-# rgb #rrggbb: KDE's r,g,b
-rgb() {
-	h=${1#\#}
-	printf '%d,%d,%d' "0x${h%????}" "0x$(printf %s "$h" | cut -c3-4)" "0x${h#????}"
-}
-
-# kdecolors BG BGALT FG DIM SEL (#rrggbb): the same colours into
-# ~/.config/kdeglobals, with the roles of /etc/xdg/kdeglobals, then tell open
-# KDE apps to reload them. Only where Dolphin is installed (kwriteconfig6
-# comes with it); run in the background, since it is 50 small writes.
-kdecolors() {
-	command -v kwriteconfig6 >/dev/null || return 0
-	bg=$(rgb "$1") alt=$(rgb "$2") fg=$(rgb "$3") dim=$(rgb "$4") sel=$(rgb "$5")
-	for group in Window View Header Button Tooltip Complementary Selection; do
-		case $group in
-		Button | Tooltip) set -- "$alt" "$bg" "$fg" "$dim" "$sel" ;;
-		Selection) set -- "$sel" "$sel" "$bg" "$bg" "$bg" ;;
-		*) set -- "$bg" "$alt" "$fg" "$dim" "$sel" ;;
-		esac
-		for kv in BackgroundNormal="$1" BackgroundAlternate="$2" ForegroundNormal="$3" \
-			ForegroundInactive="$4" ForegroundActive="$5" DecorationFocus="$sel" DecorationHover="$sel"; do
-			kwriteconfig6 --file kdeglobals --group "Colors:$group" --key "${kv%%=*}" "${kv#*=}"
-		done
-	done
-	kwriteconfig6 --file kdeglobals --group General --key AccentColor "$sel"
-	# KGlobalSettings::PaletteChanged
-	dbus-send --session --type=signal /KGlobalSettings org.kde.KGlobalSettings.notifyChange \
-		int32:0 int32:0 2>/dev/null || true
-}
-
-# foot.ini includes $cache/foot.ini and fails without it, and gtk.css imports
-# $cache/gtk.css: Monokai until the wallpaper's colours are in
+# foot.ini includes $cache/foot.ini and fails without it, and the GTK 3 and
+# GTK 4 gtk.css import $cache/gtk.css: Monokai until the wallpaper's colours
+# are in
 [ -r "$cache/foot.ini" ] || footcolors 272822
 [ -r "$cache/gtk.css" ] || gtkcolors '#272822' '#383934' '#F8F8F2' '#90908a' '#28C840'
 
 # colors IMAGE: write $cache/colors.rasi, $cache/dwl-colors, $cache/foot.ini
-# and $cache/gtk.css from IMAGE's palette, recolour the open terminals, and
-# Dolphin's colours where it's installed
+# and $cache/gtk.css from IMAGE's palette, and recolour the open terminals
 colors() {
 	mkdir -p "$cache"
 	# 8 dominant colours of a thumbnail: "count: (...) #RRGGBB ..." lines
@@ -171,7 +141,6 @@ colors() {
 	read -r p_bg p_alt p_fg p_dim p_sel <"$cache/palette.new"
 	rm -f "$cache/palette.new"
 	gtkcolors "$p_bg" "$p_alt" "$p_fg" "$p_dim" "$p_sel"
-	kdecolors "$p_bg" "$p_alt" "$p_fg" "$p_dim" "$p_sel" </dev/null >/dev/null 2>&1 &
 	bg=$(awk '$1 == "bar-bg" { print substr($2, 2, 6) }' "$cache/dwl-colors")
 	footcolors "$bg"
 	# open terminals: OSC 11 (background) to each foot's shell's tty
