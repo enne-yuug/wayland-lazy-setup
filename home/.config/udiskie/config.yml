@@ -1,0 +1,14 @@
+# udiskie: mounts USB sticks and SD cards when they're plugged in, under
+# /run/media/$USER, with a notification (mako) that can open it in Thunar.
+# Started by dwl-startup. To unplug safely, eject it in Thunar's sidebar
+# first; a stick pulled out without that is unmounted by udisks anyway.
+program_options:
+  automount: true
+  notify: true
+  tray: false
+  file_manager: thunar
+
+device_config:
+  # the boot stick's Ventoy partition, on the live ISO
+  - id_label: VTOYEFI
+    ignore: true

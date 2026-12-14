@@ -13,6 +13,14 @@ dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
 # session (loginctl lock-session). dwl stops it on exit, with the rest.
 swayidle -w before-sleep lock lock lock &
 
+# Notifications (~/.config/mako): top right, gone after 5 seconds. Without
+# a notification daemon blueman and others open dialog windows instead.
+mako &
+
+# USB sticks and SD cards mount themselves when plugged in, with a
+# notification (~/.config/udiskie); eject them in Thunar's sidebar.
+udiskie &
+
 # Helpers for the settings tools (~/.local/bin/settings): blueman-applet
 # answers Bluetooth pairing requests (PIN prompts) for blueman-manager
 # (dwl's bar has no tray, so only its dialogs show), and the polkit agent

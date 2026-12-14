@@ -451,9 +451,15 @@ mkdir_home() {
 	done
 }
 
-# backup PATH: move an existing PATH aside
+# backup PATH: move an existing PATH aside. A broken symlink (say into the
+# repo's old location, after it was moved) holds nothing: it's just removed
 backup() {
 	local bak
+	if [[ -L $1 && ! -e $1 ]]; then
+		info "  remove broken link $1 -> $(readlink "$1")"
+		as_home rm "$1"
+		return
+	fi
 	bak="$1.bak-$(date +%Y%m%d-%H%M%S)"
 	info "  backup $1 -> $(basename "$bak")"
 	as_home mv "$1" "$bak"

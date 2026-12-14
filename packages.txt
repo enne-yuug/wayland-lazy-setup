@@ -31,6 +31,8 @@ firefox
 brightnessctl
 gtklock             # lock screen (~/.local/bin/lock): closing the lid locks; GTK3, already here for Thunar
 swayidle            # runs it before sleep (dwl-startup)
+mako                # notifications, gone after 5s (~/.config/mako); without one blueman opens dialogs
+libnotify           # notify-send
 
 # --- file manager, Super+E: Thunar, tabs + split view (F3); light, GTK3,
 #     translucent with blur in the wallpaper's colours
@@ -38,6 +40,7 @@ swayidle            # runs it before sleep (dwl-startup)
 thunar
 gvfs                # trash, and mounting USB sticks and SD cards from the sidebar
 udisks2
+udiskie             # mounts USB sticks when plugged in (dwl-startup, ~/.config/udiskie)
 tumbler             # thumbnails
 ffmpegthumbnailer   # video thumbnails
 

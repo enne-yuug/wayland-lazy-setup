@@ -1,0 +1,24 @@
+# mako: notifications (Bluetooth connected, USB stick mounted, ...), in the
+# top right corner below the bar, in the bar's colours with dwl's blur
+# behind them (patches/08-layerfx.diff). Started by dwl-startup. Without a
+# notification daemon, programs like blueman fall back to a dialog window
+# that stays until it's closed by hand.
+font=GoMono Nerd Font 10
+background-color=#272822d9
+text-color=#F8F8F2
+border-color=#28C840e6
+border-size=2
+border-radius=10
+padding=10,14
+outer-margin=15
+margin=0,0,10,0
+width=360
+max-icon-size=40
+# gone after 5 seconds; a click dismisses one sooner
+default-timeout=5000
+ignore-timeout=1
+
+[urgency=critical]
+# low battery and the like stay until clicked
+border-color=#F92672ff
+default-timeout=0

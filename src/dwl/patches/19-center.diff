@@ -1,0 +1,30 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Mon, 14 Dec 2026 15:30:00 +0000
+Subject: [PATCH 19/19] center: floating windows open in the middle of the monitor
+
+xdg-shell windows come with no position, so dwl put new floating ones
+(dialogs, fixed-size windows, picture in picture) in the monitor's top
+left corner. mapnotify() now centres them in the monitor's window area,
+below the bar, once applyrules() or the parent has picked the monitor.
+---
+diff --git a/dwl.c b/dwl.c
+index 04e0399..c39da1f 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -2883,6 +2883,15 @@ mapnotify(struct wl_listener *listener, void *data)
+ 	} else {
+ 		applyrules(c);
+ 	}
++	/* Floating windows (dialogs, notifications without a daemon, picture
++	 * in picture) open in the middle of their monitor's window area, below
++	 * the bar, rather than in its top left corner where xdg-shell leaves
++	 * them. Ones bigger than the area keep its top left */
++	if (c->isfloating && !c->isfullscreen && c->mon) {
++		c->geom.x = c->mon->w.x + MAX(0, (c->mon->w.width - c->geom.width) / 2);
++		c->geom.y = c->mon->w.y + MAX(0, (c->mon->w.height - c->geom.height) / 2);
++		resize(c, c->geom, 0);
++	}
+ 	printstatus();
+ 
+ unset_fullscreen:
