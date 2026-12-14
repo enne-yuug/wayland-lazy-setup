@@ -17,12 +17,12 @@
 /* appearance */
 static const int sloppyfocus               = 1;  /* focus follows mouse */
 static const int bypass_surface_visibility = 0;  /* 1 means idle inhibitors will disable idle tracking even if it's surface isn't visible  */
-static const unsigned int borderpx         = 5;  /* JankyBorders width=5.0 */
+static const unsigned int borderpx         = 2;  /* thinner than JankyBorders' width=5.0 */
 static const int gappx                     = 15; /* dwmac [gaps]: 15 everywhere */
 static const unsigned int snap             = 32; /* snap pixel */
 static const float rootcolor[]             = COLOR(0x1f201bff); /* under the wallpaper */
 static float bordercolor[]                 = COLOR(0x27282260); /* JankyBorders inactive BG1 0x60272822 */
-static float focuscolor[]                  = COLOR(0x28C840ff); /* JankyBorders active MACOS_GREEN */
+static float focuscolor[]                  = COLOR(0x28C840e6); /* JankyBorders active MACOS_GREEN at 90%, like the active workspace */
 static const float urgentcolor[]           = COLOR(0xF92672ff); /* Monokai red */
 static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You can also use glsl colors */
 
@@ -37,11 +37,11 @@ static const char *fonts[]                 = { "GoMono Nerd Font:size=10", "mono
 /* Monokai, from sketchybar/colors.sh; RRGGBBAA */
 static uint32_t colors[][3]                = {
 	/*               fg          bg          border (unused) */
-	[SchemeNorm] = { 0xF8F8F2ff, 0x272822e6, 0 }, /* WHITE on BAR_COLOR 0xe6272822 (90%) */
-	[SchemeSel]  = { 0x272822ff, 0x28C840ff, 0 }, /* active workspace: full-height MACOS_GREEN */
+	[SchemeNorm] = { 0xF8F8F2ff, 0x272822d9, 0 }, /* WHITE on BAR_COLOR at 85% (sketchybar 0xe6, 90%) */
+	[SchemeSel]  = { 0xF8F8F2ff, 0x28C840e6, 0 }, /* active workspace: full-height MACOS_GREEN at 90%, like the bar; WHITE on it */
 };
-/* The colours above, and the borders' (focuscolor, bordercolor), follow the
- * wallpaper: ~/.local/bin/wallpaper writes this file, relative to
+/* The bar's background and bordercolor follow the wallpaper; text stays
+ * Monokai and the two greens MACOS_GREEN, as on the Mac: ~/.local/bin/wallpaper writes this file, relative to
  * $XDG_CACHE_HOME or ~/.cache, and dwl rereads it whenever it changes
  * (patches/09-theme.diff). Lines "key #rrggbb[aa]", keys bar-bg, bar-fg,
  * sel-bg, sel-fg, border-focus, border-normal; missing ones keep these. */
@@ -54,9 +54,13 @@ static const int shadow_sigma              = 15; /* blur sigma and size of windo
 static const float shadow_color[]          = COLOR(0x00000080);
 /* blur behind translucent windows and the bar (Ghostty background-blur = 10,
  * sketchybar blur_radius = 20). Tiled windows and the bar reuse one cached
- * blur of the wallpaper; floating ones blur live. 0 passes disables it */
-static const struct blur_data blur_data    = { .num_passes = 2, .radius = 5, .noise = 0.02f,
-                                               .brightness = 0.9f, .contrast = 0.9f, .saturation = 1.1f };
+ * blur of the wallpaper; floating ones blur live. 0 passes disables it.
+ * brightness and contrast stay 1: scenefx's brightness subtracts (0.9
+ * takes 0.1 off every channel, contrast 0.9 adds back 0.05), which turns
+ * a dark strip of wallpaper near black behind the bar while the brighter
+ * one behind the terminal barely changes, so the two never matched */
+static const struct blur_data blur_data    = { .num_passes = 2, .radius = 4, .noise = 0.02f,
+                                               .brightness = 1.0f, .contrast = 1.0f, .saturation = 1.1f };
 
 /* tagging: dwmac persistent-workspaces 1..10 */
 static const char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" };

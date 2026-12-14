@@ -31,19 +31,25 @@ configuration {
 	kb-remove-to-sol:        "Control+Shift+u";
 }
 
-/* Fallback: Monokai, as in src/dwl/config.h (the Mac's sketchybar/colors.sh) */
+/* start from nothing: rofi's built-in theme would otherwise leak through
+ * (a 1px teal window border, dashed separators, teal input text) */
+@theme "/dev/null"
+
+/* Fallback: Monokai, as in src/dwl/config.h and nvim */
 * {
-	bg:       #272822e6; /* BAR_COLOR, 90% */
+	bg:       #272822bf; /* BAR_COLOR at 75%, a little clearer than the bar */
 	bg-alt:   #3e3d32ff;
 	fg:       #f8f8f2ff;
 	fg-dim:   #75715eff;
-	sel:      #28c840ff; /* MACOS_GREEN, like the active workspace */
+	sel:      #28c840ca; /* MACOS_GREEN at 79%: the bar's 90% scaled as bg is (85% to 75%) */
 	sel-fg:   #272822ff;
 	urgent:   #f92672ff;
 
 	font:             "GoMono Nerd Font 10";
 	background-color: transparent;
 	text-color:       @fg;
+	border:           0;
+	border-color:     @sel;
 }
 
 /* the wallpaper's colours (bg, bg-alt, fg, fg-dim, sel, sel-fg) over the
@@ -58,6 +64,8 @@ window {
 	width:            20.8333%;
 	height:           28.0556%;
 	border-radius:    10px; /* dwl's corner_radius */
+	/* no border: the blurred, translucent box stands out on its own */
+	border:           0;
 	background-color: @bg;
 }
 
@@ -68,10 +76,17 @@ mainbox {
 }
 
 inputbar {
-	spacing:  10px;
-	children: [ "prompt", "entry" ];
+	spacing:          10px;
+	padding:          6px 10px;
+	border-radius:    6px;
+	background-color: @bg-alt;
+	children:         [ "prompt", "entry" ];
+}
+prompt {
+	text-color: @sel;
 }
 entry {
+	text-color:        @fg;
 	cursor:            text;
 	placeholder:       "search...";
 	placeholder-color: @fg-dim;

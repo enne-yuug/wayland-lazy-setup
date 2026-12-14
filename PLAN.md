@@ -118,7 +118,7 @@ The x11 session took one long conversation, mostly spent working things out. Eve
   - **cmd-shift-N** moves the window to workspace N **and follows it**.
   - **Master area:** mfact 0.70, ±0.05, clamped to 0.05–0.95. One master.
   - **Workspaces:** 10 persistent workspaces, "1".."10".
-  - **Gaps and borders:** gaps 15 everywhere; border 5px (JankyBorders); focused border `#28C840`, others `#272822`.
+  - **Gaps and borders:** gaps 15 everywhere; border 5px (JankyBorders); focused border `#28C840`, others `#272822`. Same here (Monokai `#A6E22E` was tried on 10 Dec 2026 and didn't look like the Mac).
 - **Keys** (Super = Cmd):
   - From dwmac:
     - Return: terminal; q: close window
@@ -251,7 +251,7 @@ Verified on the Mac:
 
 Not verified yet (needs Arch):
 - The real build and link, and running it: on the X1 ("ricetop") or the bench PC.
-- How it looks: blur strength (`blur_data`: 2 passes, radius 5), shadow (`shadow_sigma` 15), the bar and wmenu lining up, and performance on Sandy Bridge.
+- How it looks: blur strength (`blur_data`: 2 passes, radius 4), shadow (`shadow_sigma` 15), the bar and wmenu lining up, and performance on Sandy Bridge.
 - dwl-status's exit when dwl quits (the Mac's bash 3.2 can't run it; the broken-pipe path was tested on its own).
 - `image/build.sh` and the ISO in QEMU with software rendering.
 
