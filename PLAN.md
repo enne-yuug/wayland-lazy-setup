@@ -243,6 +243,7 @@ Everything in the layout above is written. dwl patches (on main `6aab5b0`), one 
 | 09 | theme | the bar's and borders' colours from `~/.cache/wayland-lazy-setup/dwl-colors` (written by `wallpaper`), reread live via inotify |
 | 10 | backdrop | added 11 Dec 2026: while a launcher (exclusive-keyboard layer surface on top/overlay, i.e. rofi) is open, the whole monitor behind it, bar included, is blurred live and dimmed (`launcher_backdrop`, `backdrop_dim`) |
 | 11 | lone-window | added 11 Dec 2026: the only window in view on a monitor keeps the unfocused border colour when focused |
+| 12 | depth | added 11 Dec 2026 ("give the windows and bar some dimension"): light from above; the focused window's shadow is wider, darker and further down than the others' (`shadow_*`, `shadow_*_unfocused`); the bar gets a bevel (`bar_bevel`) and a shadow on the gap below it (`bar_shadow_*`); rofi gets the focused window's shadow |
 
 Verified on the Mac:
 - dwl.c with `src/dwl/config.h` passes a syntax-and-types compile (clang, x86_64 Linux target, Arch's headers, protocol headers from a locally built `wayland-scanner`, dwl's own warning flags, gnu17 and gnu23). The only warnings are unused stock commands; install.sh builds with `-Wno-unused-function`.

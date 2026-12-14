@@ -1,0 +1,274 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Fri, 11 Dec 2026 23:36:09 +0000
+Subject: [PATCH 12/12] depth: lift the focused window, bevel and shadow the
+ bar
+
+Light from above, so the desktop reads as stacked sheets instead of
+flat: window shadows fall a little below their window, and the focused
+window sits higher than the rest, with a wider, darker shadow further
+down. The bar gets a bevel (a sheen fading out down its top half, a
+shade growing down the bottom half, a bright top and a dark bottom
+edge), which turns the active workspace into a key, and a shadow on the
+gap below it. Launchers above the windows (rofi) get the focused
+window's shadow. config.h: shadow_* (focused) and shadow_*_unfocused,
+bar_shadow_*, bar_bevel.
+---
+ dwl.c | 116 ++++++++++++++++++++++++++++++++++++++++++++++++++++------
+ 1 file changed, 104 insertions(+), 12 deletions(-)
+
+diff --git a/dwl.c b/dwl.c
+index e520821..f88c871 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -143,6 +143,7 @@ typedef struct {
+ 	struct wlr_scene_rect *border;
+ 	struct wlr_scene_shadow *shadow;
+ 	struct wlr_scene_blur *blur;
++	int raised; /* focused: the higher shadow, see applyshadow() */
+ 	struct wlr_scene_tree *scene_surface;
+ 	struct wl_list link;
+ 	struct wl_list flink;
+@@ -214,6 +215,7 @@ typedef struct {
+ 	struct wlr_scene_tree *popups;
+ 	struct wlr_scene_layer_surface_v1 *scene_layer;
+ 	struct wlr_scene_blur *blur;
++	struct wlr_scene_shadow *shadow;
+ 	struct wl_list link;
+ 	int mapped;
+ 	struct wlr_layer_surface_v1 *layer_surface;
+@@ -236,6 +238,7 @@ struct Monitor {
+ 	struct wlr_scene_optimized_blur *blur;
+ 	struct wlr_scene_buffer *scene_buffer; /* bar */
+ 	struct wlr_scene_blur *barblur; /* behind the translucent bar */
++	struct wlr_scene_shadow *barshadow; /* below it */
+ 	/* behind an open launcher, see updatebackdrop() */
+ 	struct wlr_scene_tree *backdrop;
+ 	struct wlr_scene_blur *backdropblur;
+@@ -309,6 +312,7 @@ typedef struct {
+ /* function declarations */
+ static void applybounds(Client *c, struct wlr_box *bbox);
+ static void applygeom(Client *c);
++static void applyshadow(Client *c);
+ static void applyrules(Client *c);
+ static void arrange(Monitor *m);
+ static void arrangelayer(Monitor *m, struct wl_list *list,
+@@ -321,6 +325,7 @@ static void bufdestroy(struct wlr_buffer *buffer);
+ static bool bufdatabegin(struct wlr_buffer *buffer, uint32_t flags,
+ 		void **data, uint32_t *format, size_t *stride);
+ static void bufdataend(struct wlr_buffer *buffer);
++static void barbevel(Monitor *m);
+ static Buffer *bufmon(Monitor *m);
+ static void bufrelease(struct wl_listener *listener, void *data);
+ static void buttonpress(struct wl_listener *listener, void *data);
+@@ -667,14 +672,7 @@ applygeom(Client *c)
+ 			.area = { c->bw, c->bw, c->geom.width - 2 * c->bw, c->geom.height - 2 * c->bw },
+ 			.corners = corner_radii_all(radius) });
+ 
+-	wlr_scene_node_set_enabled(&c->shadow->node, shadow_sigma && !c->isfullscreen);
+-	wlr_scene_shadow_set_size(c->shadow, c->geom.width + 2 * shadow_sigma,
+-			c->geom.height + 2 * shadow_sigma);
+-	wlr_scene_shadow_set_corner_radius(c->shadow, outer);
+-	/* Don't draw the shadow behind translucent windows */
+-	wlr_scene_shadow_set_clipped_region(c->shadow, (struct clipped_region){
+-			.area = { shadow_sigma, shadow_sigma, c->geom.width, c->geom.height },
+-			.corners = corner_radii_all(outer) });
++	applyshadow(c);
+ 
+ 	/* The fullscreen background hides what's behind fullscreen windows */
+ 	wlr_scene_node_set_enabled(&c->blur->node, blur_data.num_passes && !c->isfullscreen);
+@@ -691,6 +689,29 @@ applygeom(Client *c)
+ 	wlr_scene_node_for_each_buffer(&c->scene_surface->node, roundbuffer, c);
+ }
+ 
++void
++applyshadow(Client *c)
++{
++	/* Light from above: shadows fall a little below their window, and the
++	 * focused window sits higher than the rest, with a wider, darker
++	 * shadow further down, so the windows read as stacked sheets */
++	int s = c->raised ? shadow_sigma : shadow_sigma_unfocused;
++	int dy = c->raised ? shadow_offset : shadow_offset_unfocused;
++	int radius = cornerradius(c);
++	int outer = radius ? radius + (int)c->bw : 0;
++
++	wlr_scene_node_set_enabled(&c->shadow->node, s && !c->isfullscreen);
++	wlr_scene_node_set_position(&c->shadow->node, -s, -s + dy);
++	wlr_scene_shadow_set_blur_sigma(c->shadow, s);
++	wlr_scene_shadow_set_color(c->shadow, c->raised ? shadow_color : shadow_color_unfocused);
++	wlr_scene_shadow_set_size(c->shadow, c->current.width + 2 * s, c->current.height + 2 * s);
++	wlr_scene_shadow_set_corner_radius(c->shadow, outer);
++	/* Don't draw the shadow behind translucent windows */
++	wlr_scene_shadow_set_clipped_region(c->shadow, (struct clipped_region){
++			.area = { s, s - dy, c->current.width, c->current.height },
++			.corners = corner_radii_all(outer) });
++}
++
+ void
+ applyrules(Client *c)
+ {
+@@ -909,6 +930,33 @@ bufdataend(struct wlr_buffer *wlr_buffer)
+ {
+ }
+ 
++void
++barbevel(Monitor *m)
++{
++	/* Light from above, as on the windows: a white sheen fading out down
++	 * the top half of the bar, a black shade growing down the bottom half,
++	 * and a bright top and a dark bottom edge one pixel (scaled) high, so
++	 * the bar reads as a raised strip and the active workspace on it as a
++	 * key. Stops at the same place make the edges hard. */
++	double e = MAX(1.0, roundf(m->b.scale)) / m->b.height;
++	pixman_point_fixed_t p1 = { 0, 0 }, p2 = { 0, pixman_int_to_fixed(m->b.height) };
++#define STOP(at, white, a) { pixman_double_to_fixed(at), { (white) ? 0xffff : 0, \
++		(white) ? 0xffff : 0, (white) ? 0xffff : 0, (uint16_t)((a) * 0xffff) } }
++	pixman_gradient_stop_t stops[] = {
++		STOP(0, 1, bar_bevel[0]), STOP(e, 1, bar_bevel[0]), STOP(e, 1, bar_bevel[1]),
++		STOP(0.5, 1, 0), STOP(0.5, 0, 0),
++		STOP(1 - e, 0, bar_bevel[2]), STOP(1 - e, 0, bar_bevel[3]), STOP(1, 0, bar_bevel[3]),
++	};
++#undef STOP
++	pixman_image_t *g;
++
++	if (!(g = pixman_image_create_linear_gradient(&p1, &p2, stops, LENGTH(stops))))
++		return;
++	pixman_image_composite32(PIXMAN_OP_OVER, g, NULL, m->drw->image,
++			0, 0, 0, 0, 0, 0, m->b.width, m->b.height);
++	pixman_image_unref(g);
++}
++
+ Buffer *
+ bufmon(Monitor *m)
+ {
+@@ -1175,6 +1223,7 @@ cleanupmon(struct wl_listener *listener, void *data)
+ 	}
+ 	wlr_scene_node_destroy(&m->scene_buffer->node);
+ 	wlr_scene_node_destroy(&m->barblur->node);
++	wlr_scene_node_destroy(&m->barshadow->node);
+ 	wlr_scene_node_destroy(&m->backdrop->node);
+ 	drwl_setimage(m->drw, NULL);
+ 	drwl_destroy(m->drw);
+@@ -1495,6 +1544,8 @@ createlayersurface(struct wl_listener *listener, void *data)
+ 	l->blur = wlr_scene_blur_create(l->scene, 0, 0);
+ 	wlr_scene_blur_set_should_only_blur_bottom_layer(l->blur, 0);
+ 	wlr_scene_node_lower_to_bottom(&l->blur->node);
++	l->shadow = wlr_scene_shadow_create(l->scene, 0, 0, 0, shadow_sigma, shadow_color);
++	wlr_scene_node_lower_to_bottom(&l->shadow->node);
+ 	l->popups = surface->data = wlr_scene_tree_create(layer_surface->current.layer
+ 			< ZWLR_LAYER_SHELL_V1_LAYER_TOP ? layers[LyrTop] : scene_layer);
+ 	l->scene->node.data = l->popups->node.data = l;
+@@ -1584,6 +1635,8 @@ createmon(struct wl_listener *listener, void *data)
+ 	 * from the screen edge. updatemons() places and sizes them. */
+ 	if (!(m->drw = drwl_create()))
+ 		die("failed to create drwl context");
++	m->barshadow = wlr_scene_shadow_create(layers[LyrBottom], 0, 0, 0,
++			bar_shadow_sigma, bar_shadow_color);
+ 	m->barblur = wlr_scene_blur_create(layers[LyrBottom], 0, 0);
+ 	wlr_scene_blur_set_should_only_blur_bottom_layer(m->barblur, 1);
+ 	wlr_scene_blur_set_corner_radii(m->barblur, topbar
+@@ -2029,6 +2082,8 @@ drawbar(Monitor *m)
+ 		x += w;
+ 	}
+ 
++	barbevel(m);
++
+ 	wlr_scene_buffer_set_dest_size(m->scene_buffer, m->b.real_width, m->b.real_height);
+ 	wlr_scene_buffer_set_buffer(m->scene_buffer, &buf->base);
+ 	wlr_buffer_unlock(&buf->base);
+@@ -2145,8 +2200,11 @@ focusclient(Client *c, LayerSurface *l, int lift)
+ 		/* Don't change border color if there is an exclusive focus or we are
+ 		 * handling a drag operation */
+ 		if (!(old_l && old_l->layer_surface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE)
+-				&& !seat->drag)
++				&& !seat->drag) {
+ 			client_set_border_color(c, focusborder(c));
++			c->raised = 1;
++			applyshadow(c);
++		}
+ 	}
+ 
+ 	/* If an overlay is focused, don't focus or activate the client,
+@@ -2161,8 +2219,11 @@ focusclient(Client *c, LayerSurface *l, int lift)
+ 
+ 	if (focused_client && focused_client != c && !(c && client_is_unmanaged(c))) {
+ 		struct wlr_surface *s = client_surface(focused_client);
+-		if (c)
++		if (c) {
+ 			client_set_border_color(focused_client, bordercolor);
++			focused_client->raised = 0;
++			applyshadow(focused_client);
++		}
+ 		if (s && s->mapped)
+ 			client_activate_surface(s, 0);
+ 		focused_client = NULL;
+@@ -2497,6 +2558,19 @@ layerfx(LayerSurface *l)
+ 			&& blur_data.num_passes > 0 && !(l->mon && l->mon->backdropfor == l));
+ 	wlr_scene_blur_set_size(l->blur, surface->current.width, surface->current.height);
+ 	wlr_scene_blur_set_corner_radii(l->blur, corners);
++
++	/* and, unless they're part of the bar, the focused window's shadow:
++	 * they sit above everything */
++	wlr_scene_node_set_enabled(&l->shadow->node, s->layer >= ZWLR_LAYER_SHELL_V1_LAYER_TOP
++			&& s->anchor != along && shadow_sigma > 0);
++	wlr_scene_node_set_position(&l->shadow->node, -shadow_sigma, -shadow_sigma + shadow_offset);
++	wlr_scene_shadow_set_size(l->shadow, surface->current.width + 2 * shadow_sigma,
++			surface->current.height + 2 * shadow_sigma);
++	wlr_scene_shadow_set_corner_radius(l->shadow, r);
++	wlr_scene_shadow_set_clipped_region(l->shadow, (struct clipped_region){
++			.area = { shadow_sigma, shadow_sigma - shadow_offset,
++				surface->current.width, surface->current.height },
++			.corners = corner_radii_all(r) });
+ 	wlr_scene_node_for_each_buffer(&l->scene->node, layerroundbuffer, &corners);
+ }
+ 
+@@ -2633,8 +2707,8 @@ mapnotify(struct wl_listener *listener, void *data)
+ 	c->border = wlr_scene_rect_create(c->scene, 0, 0,
+ 			c->isurgent ? urgentcolor : bordercolor);
+ 	c->border->node.data = c;
+-	c->shadow = wlr_scene_shadow_create(c->scene, 0, 0, 0, shadow_sigma, shadow_color);
+-	wlr_scene_node_set_position(&c->shadow->node, -shadow_sigma, -shadow_sigma);
++	c->shadow = wlr_scene_shadow_create(c->scene, 0, 0, 0, shadow_sigma_unfocused,
++			shadow_color_unfocused);
+ 	wlr_scene_node_lower_to_bottom(&c->shadow->node);
+ 	c->blur = wlr_scene_blur_create(c->scene, 0, 0);
+ 	wlr_scene_node_lower_to_bottom(&c->blur->node);
+@@ -4195,6 +4269,7 @@ updatebar(Monitor *m)
+ 
+ 	wlr_scene_node_set_enabled(&m->scene_buffer->node, on);
+ 	wlr_scene_node_set_enabled(&m->barblur->node, on && blur_data.num_passes > 0);
++	wlr_scene_node_set_enabled(&m->barshadow->node, on && bar_shadow_sigma > 0);
+ 
+ 	for (i = 0; i < LENGTH(m->pool); i++) {
+ 		if (m->pool[i]) {
+@@ -4246,6 +4321,7 @@ updatemons(struct wl_listener *listener, void *data)
+ 		/* its bar would stay where it is in the layout */
+ 		wlr_scene_node_set_enabled(&m->scene_buffer->node, 0);
+ 		wlr_scene_node_set_enabled(&m->barblur->node, 0);
++		wlr_scene_node_set_enabled(&m->barshadow->node, 0);
+ 		if (m->asleep)
+ 			continue;
+ 
+@@ -4300,6 +4376,22 @@ updatemons(struct wl_listener *listener, void *data)
+ 		wlr_scene_node_set_position(&m->barblur->node, m->m.x,
+ 				m->m.y + (topbar ? 0 : m->m.height - m->b.real_height));
+ 		wlr_scene_blur_set_size(m->barblur, m->b.real_width, m->b.real_height);
++		/* Its shadow falls on the gap between it and the windows. The shadow's
++		 * box is inset by its sigma: the ends fade out, and it starts at the
++		 * screen edge, not past it on a monitor next to this one */
++		wlr_scene_node_set_position(&m->barshadow->node, m->m.x, m->m.y + (topbar ? 0
++				: m->m.height - m->b.real_height - bar_shadow_offset - bar_shadow_sigma));
++		wlr_scene_shadow_set_size(m->barshadow, m->b.real_width,
++				m->b.real_height + bar_shadow_offset + bar_shadow_sigma);
++		/* its corners follow the bar's rounded ones: drawn in the bits they
++		 * cut away, not under the bar */
++		wlr_scene_shadow_set_corner_radius(m->barshadow, bar_corner_radius);
++		wlr_scene_shadow_set_clipped_region(m->barshadow, (struct clipped_region){
++				.area = { 0, topbar ? 0 : bar_shadow_offset + bar_shadow_sigma,
++					m->b.real_width, m->b.real_height },
++				.corners = topbar
++					? corner_radii_new(0, 0, bar_corner_radius, bar_corner_radius)
++					: corner_radii_new(bar_corner_radius, bar_corner_radius, 0, 0) });
+ 		drawbar(m);
+ 
+ 		if (m->lock_surface) {

@@ -5,7 +5,8 @@
  *                  translucent with blur)
  *   borders        borders/bordersrc (JankyBorders: 5px round, focused green)
  *   windows        rounded corners and shadows like macOS; blur behind
- *                  translucent ones (foot, like Ghostty's background-blur)
+ *                  translucent ones (foot, like Ghostty's background-blur);
+ *                  the focused one lifted above the rest by its shadow
  * Needs the patches in patches/ (applied by install.sh in order).
  */
 
@@ -50,8 +51,24 @@ static const char *themefile               = "wayland-lazy-setup/dwl-colors";
 /* rounded corners, shadows and blur, see scenefx */
 static const int corner_radius             = 10; /* macOS window corners; 0 disables them */
 static const int corner_radius_only_floating = 0; /* 1 means only floating windows have rounded corners */
-static const int shadow_sigma              = 15; /* blur sigma and size of window shadows, 0 disables them */
-static const float shadow_color[]          = COLOR(0x00000080);
+/* Depth (patches/12-depth.diff): light from above, so shadows fall a little
+ * below their window, and the focused window sits higher than the rest:
+ * a wider, darker shadow, further down. sigma is the shadow's blur and
+ * size, 0 disables it; offset how far down it falls, in pixels */
+static const int shadow_sigma              = 24; /* focused window, and the launcher */
+static const int shadow_offset             = 10;
+static const float shadow_color[]          = COLOR(0x000000b3);
+static const int shadow_sigma_unfocused    = 12;
+static const int shadow_offset_unfocused   = 5;
+static const float shadow_color_unfocused[] = COLOR(0x00000073);
+/* the bar's shadow on the gap below it (keep sigma + offset within gappx) */
+static const int bar_shadow_sigma          = 10;
+static const int bar_shadow_offset         = 3;
+static const float bar_shadow_color[]      = COLOR(0x00000080);
+/* the bar's bevel, opacities 0..1: white top edge, white sheen fading out
+ * by the middle, black shade from the middle down, black bottom edge.
+ * All 0 makes the bar flat */
+static const float bar_bevel[]             = { 0.10f, 0.04f, 0.07f, 0.20f };
 /* blur behind translucent windows and the bar (Ghostty background-blur = 10,
  * sketchybar blur_radius = 20). Tiled windows and the bar reuse one cached
  * blur of the wallpaper; floating ones blur live. 0 passes disables it.
