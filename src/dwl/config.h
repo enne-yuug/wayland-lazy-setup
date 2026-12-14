@@ -87,10 +87,14 @@ static const MonitorRule monrules[] = {
 	/* default monitor rule: can be changed but cannot be eliminated; at least one monitor rule must exist */
 };
 
-/* keyboard */
+/* keyboard: left empty, so xkbcommon takes the layout from XKB_DEFAULT_*,
+ * which ~/.local/bin/dwl-session sets from the machine's own setting
+ * (`localectl set-x11-keymap`, kept in /etc/vconsole.conf), "gb" if none,
+ * plus altwin:swap_lalt_lwin: left Alt and left Super swap places, so
+ * Super (MODKEY) is next to the space bar where Cmd is on the Mac */
 static const struct xkb_rule_names xkb_rules = {
 	/* can specify fields: rules, model, layout, variant, options */
-	.layout = "pl",
+	.layout = NULL,
 	.options = NULL,
 };
 
@@ -144,7 +148,9 @@ LIBINPUT_CONFIG_TAP_MAP_LMR -- 1/2/3 finger tap maps to left/middle/right
 */
 static const enum libinput_config_tap_button_map button_map = LIBINPUT_CONFIG_TAP_MAP_LRM;
 
-/* key definitions: Cmd on the Mac = Super here */
+/* key definitions: Cmd on the Mac = Super here, which dwl-session swaps
+ * with left Alt so it sits where Cmd does. Not Alt itself: Firefox
+ * (Alt+1..9, menus) and LazyVim (Alt+J/K) use it */
 #define MODKEY WLR_MODIFIER_LOGO
 
 /* helper for spawning shell commands in the pre dwm-5.0 fashion */

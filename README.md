@@ -149,7 +149,7 @@ and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
 | Spotlight | rofi (`~/.config/rofi/config.rasi`) | Super+Space. A centred box with app icons (Papirus-Dark), fuzzy search, coloured from the current wallpaper (Monokai until then), 90% opaque with the wallpaper blurred behind it and 10px corners. Layout from adi1090x's type-1/style-3, sized as a share of the screen (20.8% × 28.1%: 400×303 at 1080p). |
 | zsh + zplug | zsh + pacman plugins | The same `.zshrc`: powerlevel10k with your `.p10k.zsh`, autosuggestions, syntax highlighting, vi mode with `jk`, cursor shapes. |
 | `~/.config/nvim` | `home/.config/nvim` | Copied verbatim, plus two Linux-only tweaks (below). Plugins are pinned by `lazy-lock.json`; the Python REPL stack and LSPs are pre-installed. |
-| Polish Pro + U.S. | `pl` in `src/dwl/config.h` | The US layout with Polish letters on AltGr. |
+| keyboard layout | the machine's own, via `~/.local/bin/dwl-session` | dwl takes the X11 layout set with `localectl set-x11-keymap` (`/etc/vconsole.conf`), `gb` if none is set. Left Alt and the Windows key are swapped (see Keys). |
 | desktop picture | `swaybg` via `~/.local/bin/wallpaper` | My wallpapers from the laptop's `~/walls`, in `system/usr/share/backgrounds/wayland-lazy-setup/` (scaled down to fit 3840×2400, JPEG quality 90). A random one at each login until you pick one (see Wallpaper below), scaled to fill each monitor. It shows on empty workspaces and in the gaps, and blurred behind the bar and the terminal. To add more, drop images in that folder and re-run `./install.sh`. |
 | natural scrolling | `src/dwl/patches/07-input.diff` + `config.h` | Touchpads scroll naturally; tap-to-click is off, as on the Mac. Mice use a flat acceleration profile; TrackPoints keep the adaptive one. |
 
@@ -160,7 +160,7 @@ GPU, set `blur_data.num_passes` to 0 in `src/dwl/config.h` to turn blur off
 
 ## Keys
 
-Super is the Mac's Cmd.
+Super is the Mac's Cmd, and it's where Cmd is: left Alt and the Windows key swap places (`altwin:swap_lalt_lwin`, set in `~/.local/bin/dwl-session`), so the key next to the space bar is Super and Alt is the one further out. Alt itself is left to apps: Firefox and LazyVim use Alt shortcuts. Right Alt is still AltGr.
 
 | Keys | Action | From |
 |---|---|---|

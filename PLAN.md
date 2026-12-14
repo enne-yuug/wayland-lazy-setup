@@ -96,7 +96,7 @@ The x11 session took one long conversation, mostly spent working things out. Eve
 
 ### Already answered by me: don't ask again
 
-- **Mod key:** Super (stands in for Cmd on the Mac). dwl's default is Alt: set `#define MODKEY WLR_MODIFIER_LOGO`.
+- **Mod key:** Super (stands in for Cmd on the Mac). dwl's default is Alt: set `#define MODKEY WLR_MODIFIER_LOGO`. Alt was tried on 10 Dec 2026 (it sits where Cmd does) and dropped the same day: Firefox (Alt+1…9 tabs, Alt+letter menus) and LazyVim (Alt+J/K move lines) need it. Instead left Alt and left Super swap places (`altwin:swap_lalt_lwin` in `dwl-session`), so Super is where Cmd is.
 - **Launcher key:** Super+Space (where Spotlight is).
 - **Shell:** zsh, ported from the Mac. Use pacman packages instead of zplug, copy `~/.p10k.zsh`, and drop the Mac-only parts.
 - **nvim extras:** the Python REPL stack and pre-installed LSPs. Not the Dart/Flutter, Quarto or Swift toolchains.
@@ -152,7 +152,7 @@ The x11 session took one long conversation, mostly spent working things out. Eve
   - `lua/plugins/swift.lua`: `cmd = vim.fn.has("mac") == 1 and { "xcrun", "sourcekit-lsp" } or { "sourcekit-lsp" }`
   - `lua/plugins/flutter.lua`: `local term = vim.fn.has("mac") == 1 and "ghostty" or "st"`. **Use `"foot"` here.**
 - **`~/.zshrc` + `~/.p10k.zsh`:** take x11's `home/.zshrc` and `home/.p10k.zsh` as they are.
-- **Keyboard:** the Mac has "Polish Pro" + "U.S.". On Linux that's `pl` (US layout, Polish letters on AltGr): `xkb_rules = { .layout = "pl" }` in dwl's config.h.
+- **Keyboard:** the machine's own layout (`localectl`, `/etc/vconsole.conf`), `gb` if unset; `dwl-session` passes it to xkbcommon as `XKB_DEFAULT_*`. Changed 10 Dec 2026 from a fixed `pl`, which was wrong on the UK ThinkPad.
 - **Mouse and touchpad:** natural scrolling on touchpads only, flat acceleration for mice, adaptive for TrackPoints.
 - **Desktop background:** `#1f201b` behind the gaps (nvim's panel colour); dwl's `rootcolor`.
 

@@ -1,0 +1,46 @@
+#!/bin/zsh
+# dwl-session: starts dwl. Run by the login screen (the "dwl" session,
+# /usr/share/wayland-sessions/dwl.desktop) on installed machines, and by
+# ~/.zprofile on tty1 in the live image, which has no login screen.
+
+# selects xdg-desktop-portal-wlr's own wlr-portals.conf (screen sharing)
+export XDG_CURRENT_DESKTOP=wlr
+
+# Keyboard layout: the machine's own (`localectl set-x11-keymap gb`, which
+# systemd keeps in /etc/vconsole.conf), "gb" when it has none. dwl's
+# config.h leaves the layout empty so xkbcommon reads these. On top of the
+# machine's options, left Alt and left Super swap places, so dwl's mod key
+# (Super) sits next to the space bar like Cmd on the Mac, and apps get Alt
+# from the key further out. Right Alt stays AltGr.
+if [[ -z $XKB_DEFAULT_LAYOUT ]]; then
+	local XKBLAYOUT= XKBMODEL= XKBVARIANT= XKBOPTIONS=
+	[[ -r /etc/vconsole.conf ]] && eval "$(grep -E '^XKB(LAYOUT|MODEL|VARIANT|OPTIONS)=' /etc/vconsole.conf)"
+	export XKB_DEFAULT_LAYOUT=${XKBLAYOUT:-gb}
+	[[ -n $XKBMODEL ]] && export XKB_DEFAULT_MODEL=$XKBMODEL
+	[[ -n $XKBVARIANT ]] && export XKB_DEFAULT_VARIANT=$XKBVARIANT
+	export XKB_DEFAULT_OPTIONS=${XKBOPTIONS:+$XKBOPTIONS,}altwin:swap_lalt_lwin
+fi
+
+# No GPU render node (a VM without 3D): render with llvmpipe instead.
+# Slow, but the blur and corners still work.
+nodes=(/dev/dri/renderD*(N))
+if ((!$#nodes)); then
+	export WLR_RENDERER_ALLOW_SOFTWARE=1 WLR_NO_HARDWARE_CURSORS=1
+fi
+unset nodes
+
+# Messages from dwl and everything it starts go to a log, not the console:
+# on tty1 they'd flash up (red, for wlroots' errors) before dwl takes the
+# screen. The last session's log is kept as dwl.log.old. If dwl can't start,
+# the end of the log is shown on the console after all, to see why.
+log=${XDG_STATE_HOME:-$HOME/.local/state}/wayland-lazy-setup/dwl.log
+mkdir -p ${log:h}
+[[ -f $log ]] && mv -f $log $log.old
+
+# dwl reads the bar's status text from stdin (see dwl-status). Process
+# substitution, not a pipe: zsh would wait for dwl-status to notice dwl is
+# gone, which takes until its next update.
+dwl -s dwl-startup < <(dwl-status 2>>$log) 2>>$log
+st=$?
+((st)) && tail -n 20 $log >&2
+exit $st
