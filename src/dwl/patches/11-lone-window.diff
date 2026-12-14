@@ -1,0 +1,76 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Fri, 11 Dec 2026 23:34:37 +0000
+Subject: [PATCH 11/12] lone window: no focus border
+
+A window alone in view on its monitor keeps the unfocused border
+colour when it has the focus: with nothing else on screen, there is
+nothing to tell it apart from. The focused border comes back as soon
+as a second window shows up (arrange() repaints it either way).
+---
+ dwl.c | 24 ++++++++++++++++++++++--
+ 1 file changed, 22 insertions(+), 2 deletions(-)
+
+diff --git a/dwl.c b/dwl.c
+index 1773d8f..e520821 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -366,6 +366,7 @@ static Monitor *dirtomon(enum wlr_direction dir);
+ static void drawbar(Monitor *m);
+ static void drawbars(void);
+ static int drawstatus(Monitor *m, int x, int render);
++static float *focusborder(Client *c);
+ static void focusclient(Client *c, LayerSurface *l, int lift);
+ static void focusmon(const Arg *arg);
+ static void focusstack(const Arg *arg);
+@@ -744,6 +745,10 @@ arrange(Monitor *m)
+ 	if (m == selmon && (c = focustop(m)))
+ 		warpcursor(c);
+ 
++	/* A window coming or going can leave the focused one alone, or not */
++	if ((c = focused_client) && c->mon == m && !c->isurgent)
++		client_set_border_color(c, focusborder(c));
++
+ 	transactionschedule();
+ }
+ 
+@@ -2088,6 +2093,21 @@ drawstatus(Monitor *m, int x, int render)
+ 	return w;
+ }
+ 
++float *
++focusborder(Client *c)
++{
++	/* The focused window's border colour, unless it's the only window in
++	 * view on its monitor: then nothing needs telling apart, so it keeps
++	 * the unfocused border */
++	Client *o;
++
++	wl_list_for_each(o, &clients, link) {
++		if (o != c && VISIBLEON(o, c->mon) && !client_is_unmanaged(o))
++			return focuscolor;
++	}
++	return bordercolor;
++}
++
+ void
+ focusclient(Client *c, LayerSurface *l, int lift)
+ {
+@@ -2126,7 +2146,7 @@ focusclient(Client *c, LayerSurface *l, int lift)
+ 		 * handling a drag operation */
+ 		if (!(old_l && old_l->layer_surface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE)
+ 				&& !seat->drag)
+-			client_set_border_color(c, focuscolor);
++			client_set_border_color(c, focusborder(c));
+ 	}
+ 
+ 	/* If an overlay is focused, don't focus or activate the client,
+@@ -2535,7 +2555,7 @@ loadtheme(void)
+ 		if (client_is_unmanaged(c) || !c->border)
+ 			continue;
+ 		client_set_border_color(c, c->isurgent ? urgentcolor
+-				: c == focused_client ? focuscolor : bordercolor);
++				: c == focused_client ? focusborder(c) : bordercolor);
+ 	}
+ 	drawbars();
+ }
