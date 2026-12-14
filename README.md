@@ -140,7 +140,7 @@ and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
 
 | Mac | Here | Notes |
 |---|---|---|
-| dwmac (`~/.config/dwmac/dwmac.toml`) | dwl (main) + `src/dwl/patches` | Same keys with Super for Cmd. Same layout: master 70%, new windows at the bottom of the stack, 15px gaps, the pointer follows focus. |
+| dwmac (`~/.config/dwmac/dwmac.toml`) | dwl (main) + `src/dwl/patches` | Same keys with Super for Cmd, except that Super+J/K wrap around. Same layout: master 70%, new windows at the bottom of the stack, 15px gaps, the pointer follows focus. |
 | sketchybar | dwl's own bar + `~/.local/bin/dwl-status` | 32px, Monokai at 90% over the blurred wallpaper (sketchybar's `blur_radius`), square corners. Left: only occupied workspaces, the focused one highlighted green the full height of the bar (stock dwm style). Right: VOLUME, BATTERY, DATE, TIME with the same colours (red when muted or ≤20%, yellow "+" on AC power). Volume updates the moment it changes. |
 | JankyBorders + macOS windows | dwl with scenefx | 5px borders, green on the focused window and a translucent dark one on the rest. 10px rounded corners and soft shadows on every window. |
 | Ghostty | foot | GoMono Nerd Font, the Monokai palette on the bar's background colour (from the wallpaper, so they match), orange cursor, 20/10px padding, 90% opacity (cells with their own background too, so nvim's floats and sidebars are see-through), the wallpaper blurred behind it, 10000 lines of scrollback (Shift+PgUp/PgDn, mouse wheel), Ctrl+=/−/0 zoom, Shift+Enter sends `ESC CR` like your Ghostty keybind, `COLORTERM=truecolor`. |
@@ -168,7 +168,7 @@ Super is the Mac's Cmd, and it's where Cmd is: left Alt and the Windows key swap
 | Super+B | new Firefox window | dwmac (Cmd+B) |
 | Super+E | file manager: Thunar | dwmac (Cmd+E opens Finder) |
 | Super+Q | close window | dwmac |
-| Super+J / K | focus next / previous (no wrap) | dwmac |
+| Super+J / K | focus next / previous, wrapping around | dwmac, but wraps |
 | Super+H / L | master area −5% / +5% | dwmac |
 | Super+Shift+Return | move to master | dwmac |
 | Super+Shift+J / K | swap with next / previous (no wrap) | dwmac |

@@ -188,9 +188,10 @@ static const Key keys[] = {
 	{ MODKEY,                    XKB_KEY_e,           spawn,            {.v = filescmd} },
 	/* cmd-q: close focused window */
 	{ MODKEY,                    XKB_KEY_q,           killclient,       {0} },
-	/* cmd-j / cmd-k: focus next / prev (no wrap-around) */
-	{ MODKEY,                    XKB_KEY_j,           focusdir,         {.i = +1} },
-	{ MODKEY,                    XKB_KEY_k,           focusdir,         {.i = -1} },
+	/* cmd-j / cmd-k: focus next / prev. Unlike dwmac these wrap around
+	 * (dwl's own focusstack): past the last window back to the first */
+	{ MODKEY,                    XKB_KEY_j,           focusstack,       {.i = +1} },
+	{ MODKEY,                    XKB_KEY_k,           focusstack,       {.i = -1} },
 	/* cmd-h / cmd-l: mfact -0.05 / +0.05 */
 	{ MODKEY,                    XKB_KEY_h,           setmfact,         {.f = -0.05f} },
 	{ MODKEY,                    XKB_KEY_l,           setmfact,         {.f = +0.05f} },

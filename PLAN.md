@@ -109,7 +109,7 @@ The x11 session took one long conversation, mostly spent working things out. Eve
 ### Mac sources and what they mean
 
 - **`~/.config/dwmac/dwmac.toml`** (dwmac 0.2.1): the keybinds. The x11 session read dwmac's source for the exact behaviour, so trust this list over the toml comments:
-  - **focus** next/prev: through the stack, **no wrap-around**.
+  - **focus** next/prev: through the stack, **no wrap-around** in dwmac. Here it **wraps** (dwl's `focusstack`), changed 10 Dec 2026 at my request.
   - **swap** next/prev: **no wrap**, tiled windows only; focus stays on the moved window.
   - **move-node-to-master:** does nothing when already master.
   - **move left/right** (cmd-shift-h/l): **floating windows only**, 50px steps.
