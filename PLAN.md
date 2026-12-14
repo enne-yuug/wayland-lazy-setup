@@ -81,7 +81,7 @@ Use the same interface as x11-lazy-setup:
 ## Decisions (wayland session, 2026-12-07)
 
 - **Must have:** rounded corners, transparency and blur on the bar and the terminal.
-- **Bar shape:** the same as the x11 repo: a full-width strip on the top edge, not a floating pill. **Square corners** (the user asked: "dont round the bar corners"); `bar_corner_radius = 0`.
+- **Bar shape:** the same as the x11 repo: a full-width strip on the top edge, not a floating pill. **Square corners** (the user asked: "dont round the bar corners"; rounded bottom corners were tried on 11 Dec 2026 and dropped the same day); `bar_corner_radius = 0`.
 - **Launcher:** rofi with icons, `-show apps` (~/.local/bin/launcher: drun's list as a script mode, plus `note NAME`, `qnote`, `journal`; was `-show drun` until 2026-12-12) (was wmenu, built from source with a `-H` patch, until 2026-12-07).
 - **Windows:** all of them get rounded corners and shadows.
 - **XWayland:** no.
@@ -136,7 +136,9 @@ The x11 session took one long conversation, mostly spent working things out. Eve
   - The full annotated table is in x11-lazy-setup's `src/dwm/config.h` and `README.md`.
 - **`~/.config/sketchybar`:** the bar.
   - Size and colour: 32px high, Monokai background `#272822`, text `#F8F8F2`, GoMono Nerd Font 10pt.
-  - Left: workspaces, selected one green `#28C840` with dark text.
+  - Left: workspaces, selected one green `#28C840` with dark text. Same here. Only backgrounds follow the wallpaper; text and the other accents (launcher and file manager selection) stay classic Monokai, as nvim shows it, green `#A6E22E` (10 Dec 2026).
+- **nvim colour scheme:** load `monokai-pro-classic` by name. Newer monokai-pro.nvim (the pinned commit) makes `:colorscheme monokai-pro` force the `pro` palette and ignore `filter = "classic"`, which looked nothing like the Mac (found 10 Dec 2026).
+  - Scale: 1 (1.25 was tried on 10 Dec 2026 and looked bad).
   - Right, left to right: `VOLUME: 40%`, `BATTERY: 80%`, `DATE: Monday 07 December 2026`, `TIME: 14:05`.
   - Colours: volume red `#F92672` when muted ("VOLUME: MUTED"); battery red at ≤20%, yellow `#E6DB74` with " +" on AC; no battery item on a desktop. Each item is padded 13px a side.
   - Updates: volume instantly; the clock on the minute.

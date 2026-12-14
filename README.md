@@ -29,7 +29,7 @@ The script is safe to re-run. Every step checks first and skips what's done:
 |---|---|
 | packages | `pacman -Syu --needed` from `packages.txt` + `build-packages.txt` |
 | build | dwl from the pinned upstream commit in `src/<name>/PIN`, with `src/<name>/patches/*.diff` (in order) and, for dwl, `src/dwl/config.h`, installed to `/usr/local`. It rebuilds only when PIN, patches or config.h change. powerlevel10k (AUR-only) is installed from a pinned commit to `/usr/local/share/zsh-theme-powerlevel10k`. |
-| config | Symlinks `home/` into your home: each file at the top level, each entry of `.config/`, each file of `.local/bin/`. Anything already there is moved aside as `*.bak-<date>`. Then installs `system/` into `/`, makes zsh your login shell, and enables NetworkManager, unless something else (systemd-networkd, iwd, …) already runs the network. |
+| config | Symlinks `home/` into your home: each file at the top level, each entry of `.config/`, each file of `.local/bin/`. Anything already there is moved aside as `*.bak-<date>`. Copies the default wallpapers (`wallpapers/`) into `~/wallpapers` if it has no images. Then installs `system/` into `/`, sets up the login screen (`greeter/`, below), makes zsh your login shell, and enables NetworkManager, unless something else (systemd-networkd, iwd, …) already runs the network. Where systemd-boot is the boot loader it sets `timeout 0` in its `loader.conf`, so the machine boots straight into the default entry with no menu (hold Space while it starts to get the menu). |
 | user-tools | nvim plugins (at the `lazy-lock.json` commits), treesitter parsers, Mason LSPs/tools and blink.cmp's matcher, via `scripts/nvim-bootstrap.lua`; `jupytext` (uv tool); gitstatusd for the prompt. |
 
 Because the configs are symlinked, editing `~/.config/nvim` or `~/.zshrc` edits
@@ -123,9 +123,8 @@ commands) stay off it. Results are kept in `/tmp/presale-test` (RAM) only, so
 re-running one section keeps the others; nothing is written to a disk, and the
 wipe in 10.4 is printed, never run. The same file is in both lazy-setup repos.
 
-Super+E opens Thunar on the ISO (`image/live-packages.txt`). Installs on disk get
-Dolphin instead (`disk-packages.txt`); `build.sh` passes `--live` so the ISO stays
-small and has no KDE libraries.
+The ISO has the same desktop as an installed system, Thunar and the settings
+tools included; `build.sh` passes `--live`, which only leaves out the login screen.
 
 How it's built:
 - It starts from archiso's `releng` profile, for the boot loaders, firmware and live tools.
@@ -149,18 +148,19 @@ and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
 | Ghostty | foot | GoMono Nerd Font, the Monokai palette on the bar's background colour (from the wallpaper, so they match), orange cursor, 20/10px padding, 85% opacity like the bar (cells with their own background too, so nvim's floats and sidebars are see-through), the wallpaper blurred behind it, 10000 lines of scrollback (Shift+PgUp/PgDn, mouse wheel), Ctrl+=/−/0 zoom, Shift+Enter sends `ESC CR` like your Ghostty keybind, `COLORTERM=truecolor`. |
 | Firefox | Firefox | Super+B opens a new window on this workspace, like Cmd+B in dwmac. Links and "show in folder" go to Firefox and the file manager (`system/etc/xdg/mimeapps.list`). |
 | Finder | Thunar | Super+E, like Cmd+E in dwmac. Tabs and split view (F3). Follows the wallpaper's colours (see Wallpaper), translucent with blur like foot. Light (GTK3), instead of Dolphin and its KDE libraries. |
-| Spotlight | rofi (`~/.config/rofi/config.rasi`) | Super+Space. A centred box with app icons (Papirus-Dark), fuzzy search, coloured from the current wallpaper (Monokai until then), 90% opaque with the wallpaper blurred behind it and 10px corners. Layout from adi1090x's type-1/style-3, sized as a share of the screen (20.8% × 28.1%: 400×303 at 1080p). |
+| Spotlight | rofi (`~/.config/rofi/config.rasi`) | Super+Space. A centred box with app icons (Papirus-Dark), fuzzy search, coloured from the current wallpaper (Monokai until then), 85% opaque with the wallpaper blurred behind it and 10px corners. Layout from adi1090x's type-1/style-3, sized as a share of the screen (20.8% × 28.1%: 400×303 at 1080p). While it's open the whole screen behind it, bar included, is blurred and dimmed (`10-backdrop.diff`), and it has the focused window's green border while the window behind gives its own up (`13-launcher-focus.diff`). |
 | zsh + zplug | zsh + pacman plugins | The same `.zshrc`: powerlevel10k with your `.p10k.zsh`, autosuggestions, syntax highlighting, vi mode with `jk`, cursor shapes. |
 | `~/.config/nvim` | `home/.config/nvim` | Copied verbatim, plus two Linux-only tweaks (below). Plugins are pinned by `lazy-lock.json`; the Python REPL stack and LSPs are pre-installed. |
 | keyboard layout | the machine's own, via `~/.local/bin/dwl-session` | dwl takes the X11 layout set with `localectl set-x11-keymap` (`/etc/vconsole.conf`), `gb` if none is set. Left Alt and the Windows key are swapped (see Keys). |
-| desktop picture | `swaybg` via `~/.local/bin/wallpaper` | My wallpapers from the laptop's `~/walls`, in `system/usr/share/backgrounds/wayland-lazy-setup/` (scaled down to fit 3840×2400, JPEG quality 90). A random one at each login until you pick one (see Wallpaper below), scaled to fill each monitor. It shows on empty workspaces and in the gaps, and blurred behind the bar and the terminal. To add more, drop images in that folder and re-run `./install.sh`. |
+| desktop picture | `swaybg` via `~/.local/bin/wallpaper` | My wallpapers from the laptop's `~/walls`, in `wallpapers/`, copied to `~/wallpapers` (scaled down to fit 3840×2400, JPEG quality 90). At each login, the one the login screen showed (a random one) until you pick one (see Wallpaper below), scaled to fill each monitor. It shows on empty workspaces and in the gaps, and blurred behind the bar and the terminal. To add more, drop images in `~/wallpapers`. |
 | login window | greetd + nwg-hello in labwc (`disk-packages.txt`; `greeter/`, put in place by `install.sh`) | Looks like the lock screen: the date and time, a raised disc with a person in it, your user name (a list when there's more than one user) and a password field, over a random wallpaper, blurred and darkened, in the bar's colour for that wallpaper. Sleep, Reboot and Power off along the bottom. Enter logs in to dwl, and the desktop keeps that wallpaper: `/usr/local/bin/wayland-lazy-setup-greeter` leaves a symlink to it in `/var/cache/wayland-lazy-setup-greeter/wallpaper`, which `wallpaper` uses at login unless you've chosen one with `wallpaper IMAGE`. Its images are your `~/wallpapers`, which the greeter can't read, so `~/.local/bin/cache-wallpapers` copies them to `/usr/local/share/backgrounds/wayland-lazy-setup` (yours, made by `install.sh`) with each one's blurred background and bar colour made ahead: nothing is blurred at boot, and the lock screen uses the same blurred files. It runs by itself whenever something in `~/wallpapers` changes (`cache-wallpapers.path`, a user unit in `/etc/systemd/user` that `install.sh` enables for everyone) and at each login, and only blurs images that are new or changed (another size or time); removed ones leave the cache. nwg-hello is GTK3 like gtklock, laid out (`layout.ui`) and styled (`style.css`) the same way; labwc is a small wlroots compositor with no key bindings here, so the login screen can't start anything else. Not on the live ISO, which logs in by itself. |
 | System Settings | `~/.local/bin/settings` | "Settings" in rofi, with a gear; typing wifi, bluetooth, sound and so on finds it too. A rofi menu of small separate tools instead of a desktop's settings app: Wi-Fi (`~/.local/bin/wifi`, a rofi picker on nmcli: networks by signal, lock on secured ones, asks for new passwords, turn Wi-Fi on/off), Bluetooth (blueman), Sound (pavucontrol), Network: wired, VPN, hidden and enterprise Wi-Fi (nm-connection-editor), Mobile network (nm-connection-editor's mobile broadband set-up). The rofi parts look like the launcher; the GTK tools are translucent with blur in the wallpaper's colours like the terminal. `dwl-startup` runs blueman-applet (Bluetooth pairing prompts) and a polkit agent (admin password prompts); `install.sh` enables Bluetooth and ModemManager. `settings wifi` (or bluetooth, sound, network, mobile) opens one directly. |
 | lock screen | gtklock via `~/.local/bin/lock`, laid out by `~/.config/gtklock` | Closing the lid locks the screen before the laptop sleeps (swayidle, started by `dwl-startup`), and so does Super+Ctrl+Q. Your programs keep running behind it; type your password to get back to them. It shows the date and time over the current wallpaper (blurred and darkened), a padlock in a raised disc with "Locked", and a password field, in the bar's colours. On the live ISO (no password) Enter unlocks. |
 | natural scrolling | `src/dwl/patches/07-input.diff` + `config.h` | Touchpads scroll naturally; tap-to-click is on. Mice use a flat acceleration profile; TrackPoints keep the adaptive one. |
 
 The blur is cheap: the bar and tiled windows reuse one cached blur of the
-wallpaper. Only floating windows blur live what's behind them. On a very old
+wallpaper. Only floating windows, and the screen behind an open rofi, blur
+live what's behind them. On a very old
 GPU, set `blur_data.num_passes` to 0 in `src/dwl/config.h` to turn blur off
 (corners and shadows stay).
 
@@ -207,27 +207,30 @@ Ctrl+Shift+C/V copy/paste, Ctrl+Shift+O picks a URL on screen to open.
 
 ## Wallpaper
 
-At each login the wallpaper is a random image from
-`/usr/share/backgrounds/wayland-lazy-setup/`. `wallpaper IMAGE` switches to
-IMAGE and keeps it at every login; `wallpaper --random` switches to another
-random one and goes back to random at login.
-The launcher, the bar and the window borders take their colours from it:
-ImageMagick picks a dark background, a light text colour and an accent, and
-writes them to `~/.cache/wayland-lazy-setup/` as `colors.rasi` (rofi reads it
+At each login the wallpaper is the one the login screen just showed, a
+random pick from `~/wallpapers` (`/var/cache/wayland-lazy-setup-greeter/wallpaper`
+points to its copy in the cache; the desktop shows the one in `~/wallpapers`). Without a
+login screen (the live ISO), it's a random image from `~/wallpapers`. The
+installer copies the defaults there from `wallpapers/`, unless the folder
+already has images. `wallpaper IMAGE` switches to IMAGE and keeps it at every login; `wallpaper --random` switches to another
+random one and goes back to the login screen's at login.
+The launcher, the bar and the window borders take their background from it:
+ImageMagick picks the wallpaper's darkest colour, pushed dark enough for text,
+and writes it to `~/.cache/wayland-lazy-setup/` as `colors.rasi` (rofi reads it
 each time it opens) and `dwl-colors` (dwl watches it and recolours the bar and
-borders at once, `src/dwl/patches/09-theme.diff`). The accent takes the place
-of the Mac's green: the selected workspace, the focused window's border and the
-launcher's selected row. `wallpaper --colors` redoes the colours. The status
+borders at once, `src/dwl/patches/09-theme.diff`). Text and accents stay
+Monokai whatever the wallpaper, as nvim shows it: text `#F8F8F2`, dim text
+`#75715E`, and nvim's green `#A6E22E` for the launcher's selected row. The
+selected workspace and the focused window's border keep the Mac's green
+`#28C840` (sketchybar, JankyBorders). `wallpaper --colors` redoes the colours. The status
 colours (red when muted or low, yellow on AC) stay as they are.
 
-The file managers follow too. `wallpaper` writes `gtk.css` there as well, which
-`~/.config/gtk-3.0/gtk.css` imports, so Thunar gets the same background (90%
-opaque, blurred behind like foot), text and accent. New Thunar windows get the
-new colours; open ones keep theirs until reopened (GTK 3 doesn't reload CSS).
-When Dolphin is installed (`kwriteconfig6` exists), it also writes the colours
-into `~/.config/kdeglobals` and tells running KDE apps, so open Dolphin windows
-recolour at once. Until then Dolphin uses the Monokai defaults in
-`/etc/xdg/kdeglobals`.
+The GTK apps follow too: Thunar and the settings tools. `wallpaper` writes
+`gtk.css` there as well, which `~/.config/gtk-3.0/gtk.css` (Thunar, blueman,
+nm-connection-editor) and `~/.config/gtk-4.0/gtk.css` (pavucontrol) import, so
+they get the same background (85% opaque, blurred behind like foot), with
+Monokai text and green selection. New windows get the new colours; open ones
+keep theirs until reopened (GTK doesn't reload CSS).
 
 ## Keeping it in sync
 
@@ -240,19 +243,29 @@ recolour at once. Until then Dolphin uses the Monokai defaults in
 ```
 install.sh                  the only entry point
 packages.txt                pacman packages for the desktop
-disk-packages.txt           Dolphin and its KDE styling (not on the live ISO)
+disk-packages.txt           the login screen: greetd, nwg-hello, labwc (not on the live ISO)
 build-packages.txt          what building dwl needs
 src/dwl/                    PIN (upstream url, ref, commit), patches/*.diff, config.h
 src/powerlevel10k/PIN       prompt theme, pinned (AUR-only)
 home/                       mirrors $HOME: .zprofile, .zshrc, .p10k.zsh,
-                            .config/{foot,nvim,rofi,gtk-3.0,gtk-4.0},
-                            .local/bin/{dwl-status,dwl-startup,wallpaper}
-system/                     mirrors /: the wallpapers, etc/xdg/kdeglobals
-                            (Dolphin's default colours), mimeapps.list
+                            .config/{foot,nvim,rofi,gtk-3.0,gtk-4.0,gtklock},
+                            .local/bin/{dwl-session,dwl-status,dwl-startup,wallpaper,
+                            lock,settings,wifi,cache-wallpapers}
+wallpapers/                 the default wallpapers, copied to ~/wallpapers
+greeter/                    the login screen: greetd's config, the script it
+                            runs (wayland-lazy-setup-greeter), nwg-hello's
+                            config, layout and style, labwc's config, the cache
+                            directory's tmpfiles.d entry (install.sh, not --live)
+system/                     mirrors /: mimeapps.list, cache-wallpapers.{path,service}
+                            (etc/systemd/user/),
+                            the dwl session for the login screen
+                            (wayland-sessions/),
+                            the Settings entry for rofi (usr/local/share/
+                            applications/)
 scripts/nvim-bootstrap.lua  headless first run of nvim (used by install.sh)
 image/build.sh              live ISO (archiso releng + install.sh --root)
 image/test-packages.txt     laptop test tools, live ISO only
-image/live-packages.txt     Thunar, live ISO only
+image/live-packages.txt     image-only desktop extras (none now)
 image/presale-test          the laptop test script, live ISO only
 out/                        built ISOs (git-ignored)
 ```
