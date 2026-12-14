@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Sat, 12 Dec 2026 00:16:17 +0000
+Subject: [PATCH 13/13] launcher focus: the window gives up its focus border to
+ the launcher
+
+While a layer surface has the keyboard (rofi), the window that had the
+focus shows the unfocused border and shadow, so the launcher, with its
+own green border (~/.config/rofi/config.rasi), is plainly the focused
+thing on screen. When it closes, the window gets them back: upstream
+kept the border unchanged on any focus change coming from an exclusive
+layer surface, which also covered the one that has just unmapped.
+---
+ dwl.c | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/dwl.c b/dwl.c
+index f88c871..4789593 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -2198,8 +2198,9 @@ focusclient(Client *c, LayerSurface *l, int lift)
+ 		c->isurgent = 0;
+ 
+ 		/* Don't change border color if there is an exclusive focus or we are
+-		 * handling a drag operation */
+-		if (!(old_l && old_l->layer_surface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE)
++		 * handling a drag operation. A launcher that has just closed (no
++		 * longer mapped) gives the border back. */
++		if (!(old_l && old_l->mapped && old_l->layer_surface->current.keyboard_interactive == ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_EXCLUSIVE)
+ 				&& !seat->drag) {
+ 			client_set_border_color(c, focusborder(c));
+ 			c->raised = 1;
+@@ -2219,7 +2220,9 @@ focusclient(Client *c, LayerSurface *l, int lift)
+ 
+ 	if (focused_client && focused_client != c && !(c && client_is_unmanaged(c))) {
+ 		struct wlr_surface *s = client_surface(focused_client);
+-		if (c) {
++		/* a layer surface taking the keyboard (rofi) looks focused instead:
++		 * the window loses its focus border and sinks back */
++		if (c || l) {
+ 			client_set_border_color(focused_client, bordercolor);
+ 			focused_client->raised = 0;
+ 			applyshadow(focused_client);
