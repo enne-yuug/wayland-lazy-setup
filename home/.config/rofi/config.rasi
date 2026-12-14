@@ -8,11 +8,14 @@
  */
 
 configuration {
-	modi:                "drun,run";
+	/* apps: the app list, ~/.local/bin/launcher (drun's list, plus
+	 * "note NAME", "qnote" and "journal" for notes in nvim) */
+	modi:                "apps:launcher,run";
 	show-icons:          true;
 	icon-theme:          "Papirus-Dark";
 	drun-display-format: "{name}";
 	display-drun:        "";
+	display-apps:        "";
 	display-run:         "";
 	case-sensitive:      false;
 	matching:            "fuzzy";

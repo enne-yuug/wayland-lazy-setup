@@ -201,8 +201,10 @@ static const char *browsercmd[] = { "firefox", NULL };
 static const char *filescmd[] = { "thunar", NULL };
 /* rofi: app list with icons, in the bar's colours; its look is
  * ~/.config/rofi/config.rasi, the blur and corners come from
- * patches/08-layerfx.diff */
-static const char *menucmd[] = { "rofi", "-show", "drun", NULL };
+ * patches/08-layerfx.diff. A toggle: dwl takes Super+Space before rofi
+ * sees it, so pressed again while rofi (or any rofi menu: Settings, Wi-Fi)
+ * is open, it closes it instead of starting another */
+#define MENUCMD SHCMD("pkill -x -u \"$(id -u)\" rofi || exec rofi -show apps")
 
 /* media keys: on the Mac the OS handles these, here we do; the bar picks up
  * volume changes on its own (pactl subscribe in dwl-status) */
@@ -268,7 +270,7 @@ static const Key keys[] = {
 
 	/* ---- not in dwmac: things macOS gives you for free ---- */
 	/* launcher, where Spotlight is (Cmd+Space) */
-	{ MODKEY,                    XKB_KEY_space,       spawn,            {.v = menucmd} },
+	{ MODKEY,                    XKB_KEY_space,       spawn,            MENUCMD },
 	/* other monitor: dwl keeps tags per monitor, dwmac pins workspaces to monitors */
 	{ MODKEY,                    XKB_KEY_comma,       focusmon,         {.i = WLR_DIRECTION_LEFT} },
 	{ MODKEY,                    XKB_KEY_period,      focusmon,         {.i = WLR_DIRECTION_RIGHT} },

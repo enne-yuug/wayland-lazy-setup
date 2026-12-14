@@ -176,7 +176,7 @@ Super is the Mac's Cmd, and it's where Cmd is: left Alt and the Windows key swap
 | Super+Shift+− / = | make a floating window narrower / wider by 50px | dwmac |
 | Super+1…0 | workspace 1…10 | dwmac |
 | Super+Shift+1…0 | send window to workspace 1…10 and follow it | dwmac |
-| Super+Space | rofi app launcher (type `firefox`) | added: Spotlight |
+| Super+Space | rofi app launcher (type `firefox`); `note NAME` opens `~/notes/NAME.md`, `qnote` a new `~/quick-notes/dd-mm-yy_hh:mm.md`, `journal` a new `~/journal/dd-mm-yy_hh:mm.md`, each in nvim (`~/.local/bin/launcher`) | added: Spotlight |
 | Super+, / . | focus previous / next monitor | added |
 | Super+Shift+, / . | send window to previous / next monitor | added |
 | Super+Shift+Q | quit dwl (back to tty1) | added |
