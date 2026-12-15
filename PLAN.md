@@ -76,7 +76,6 @@ Use the same interface as x11-lazy-setup:
 ## Not done yet (no home for these at the moment)
 
 - Legacy BIOS boot for Libreboot units (SeaBIOS/GRUB payload, not UEFI). releng's ISO already boots BIOS via syslinux.
-- Shipping test logs off the live system (e.g. scp to the bench PC, named by serial number). For now `image/presale-test` only prints its results; they're copied onto the paper report by hand (decided 9 Dec 2026).
 
 ## Decisions (wayland session, 2026-12-07)
 
@@ -102,7 +101,7 @@ The x11 session took one long conversation, mostly spent working things out. Eve
 - **Shell:** zsh, ported from the Mac. Use pacman packages instead of zplug, copy `~/.p10k.zsh`, and drop the Mac-only parts.
 - **nvim extras:** the Python REPL stack and pre-installed LSPs. Not the Dart/Flutter, Quarto or Swift toolchains.
 - **Programs:** foot, Firefox and a file manager. The file manager is Thunar everywhere, coloured from the wallpaper, translucent with blur (added 9 Dec 2026; Dolphin on disk installs dropped 12 Dec 2026: no KDE libraries, and it couldn't be made translucent). Super+B opens Firefox and Super+E the file manager, the same keys as Cmd+B / Cmd+E in dwmac.
-- **Laptop tests:** `image/presale-test` runs the Laptop Test Guide v3 checks a script can do on the live ISO. The same file is in x11-lazy-setup. Numbers follow the Laptop Test Report (A1–A14, B1–B14, 1.1–15.7).
+- **Laptop tests:** not in this repo any more. Since 15 Dec 2026 the test tools and scripts (`presale-auto`, `presale-guided`) are in their own plain Arch image, `~/proj/hardware-test-image`; this ISO is only for the final day-to-day check on Lane A machines.
 - **The config MUST match my Mac's `~/.config`.** The nvim config is the most important part.
 - **Bar look:** like sketchybar. At first **no pill shapes** (the stock dwm look: the selected tag a highlight rectangle the full height of the bar); on 14 Dec 2026 I asked for the Mac's pills back, keeping the pressed-in 3D look (`18-pill.diff`). Only occupied tags (plus the current one) are shown; I didn't object to that.
 - **No separate image repo**; ISOs live on the USB stick, out of git.

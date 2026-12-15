@@ -90,38 +90,10 @@ In a VM without 3D acceleration (no `/dev/dri/renderD*`), `~/.zprofile` lets
 dwl render in software (llvmpipe). It's slow, but everything still shows,
 blur included.
 
-It's also the bench test stick for refurbished laptops: `image/test-packages.txt`
-lists every tool the pre-sale checklist uses (hardware inventory, Memtest86+,
-battery, GPU, key testers, audio, webcam, Bluetooth, fingerprint and smart card
-readers, SMART and secure erase, sensors and CPU stress), grouped by checklist
-section. They go into the image only, not onto machines set up with
-`install.sh`. Bluetooth and the smart card daemon start on boot. To add a tool,
-add a line there and rebuild; `build.sh` checks every name with `pacman -Si`
-before it starts. For the GPU there is `eglinfo -B` and `glmark2-es2-wayland`
-(`glxinfo` needs X, which isn't here); for keys, `wev`.
-
-`presale-test` (in `/usr/local/bin` on the ISO only) runs the checks from the
-Laptop Test Guide that a script can do, using the same numbers as the Laptop
-Test Report:
-
-```sh
-presale-test              # everything, in order (about an hour with the 10 min load)
-presale-test 5 7.3 B4     # just these sections / items
-presale-test --quick      # skip the long waits (idle, 10 min load, glmark2)
-presale-test summary      # print the results again
-presale-test --list       # what can be run
-```
-
-It reads what it can on its own: dmidecode, the EDID, battery sysfs, SMART,
-sensors, the key and pointer events (straight from evdev, so Fn keys the
-desktop never sees still show up), the mic level, USB and video hot-plug, and
-sleep counts. For the rest it sets things up, tells you what to do (plug this
-in, look at that) and asks y/n. At the end it prints A1–A14, B1–B14 and every
-numbered row with ✓, ✗ plus a short note, N/A or "by hand", in report order,
-for you to copy onto the paper report. Lines marked INTERNAL (Lane A, wipe
-commands) stay off it. Results are kept in `/tmp/presale-test` (RAM) only, so
-re-running one section keeps the others; nothing is written to a disk, and the
-wipe in 10.4 is printed, never run. The same file is in both lazy-setup repos.
+The laptop tests (test tools, `presale-auto` / `presale-guided` and the
+Laptop Test Report) live in their own image now, `~/proj/hardware-test-image`.
+This ISO is for the last step, trying a laptop on day-to-day tasks with my
+setup.
 
 The ISO has the same desktop as an installed system, Thunar and the settings
 tools included; `build.sh` passes `--live`, which only leaves out the login screen.
@@ -130,10 +102,8 @@ How it's built:
 - It starts from archiso's `releng` profile, for the boot loaders, firmware and live tools.
 - It turns the boot menus off (systemd-boot, syslinux and GRUB), so the ISO boots straight into the live system.
 - It swaps releng's systemd-networkd/iwd for NetworkManager and the root autologin for `live`.
-- It fills the root with `install.sh --root --live` and installs `image/presale-test`
-  before `mkarchiso` packs it.
-- It adds `image/test-packages.txt` and `image/live-packages.txt` to the profile's package list and enables
-  `bluetooth.service` and `pcscd.socket`.
+- It fills the root with `install.sh --root --live` before `mkarchiso` packs it.
+- It adds `image/live-packages.txt` to the profile's package list.
 
 The build takes several GB of scratch space in `/var/tmp` and wipes it before
 and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
@@ -267,8 +237,6 @@ system/                     mirrors /: mimeapps.list, cache-wallpapers.{path,ser
                             applications/)
 scripts/nvim-bootstrap.lua  headless first run of nvim (used by install.sh)
 image/build.sh              live ISO (archiso releng + install.sh --root)
-image/test-packages.txt     laptop test tools, live ISO only
 image/live-packages.txt     image-only desktop extras (none now)
-image/presale-test          the laptop test script, live ISO only
 out/                        built ISOs (git-ignored)
 ```

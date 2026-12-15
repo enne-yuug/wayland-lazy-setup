@@ -2,10 +2,8 @@
 # Build a live ISO of this desktop with archiso. It boots (BIOS or UEFI, e.g.
 # from Ventoy) straight into dwl as user "live", with everything install.sh
 # sets up, nvim's plugins and language servers included, so it works offline.
-# It also carries the laptop test tools in image/test-packages.txt (image only),
-# with Bluetooth and the smart card daemon enabled, the test script
-# image/presale-test (as `presale-test`), and any image-only extras in
-# image/live-packages.txt (none at the moment).
+# Image-only extras go in image/live-packages.txt (none at the moment). (The
+# laptop test tools moved to ~/proj/hardware-test-image.)
 #
 #   sudo ./image/build.sh                               # ISO in ./out/
 #   sudo ./image/build.sh -o /run/media/$USER/Ventoy    # straight onto the stick
@@ -28,7 +26,6 @@ set -euo pipefail
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 RELENG=/usr/share/archiso/configs/releng
-TEST_PKGS=$REPO/image/test-packages.txt
 LIVE_PKGS=$REPO/image/live-packages.txt
 LIVE_USER=live
 OUT=$REPO/out
@@ -84,9 +81,7 @@ for tool in mkarchiso pacstrap arch-chroot useradd findmnt pacman; do
 	command -v "$tool" >/dev/null || die "missing $tool: pacman -S archiso arch-install-scripts"
 done
 [[ -d $RELENG ]] || die "no $RELENG (archiso not installed?)"
-[[ -f $TEST_PKGS ]] || die "missing $TEST_PKGS"
 [[ -f $LIVE_PKGS ]] || die "missing $LIVE_PKGS"
-[[ -f $REPO/image/presale-test ]] || die "missing $REPO/image/presale-test"
 [[ $WORK == /?* && $WORK != *..* ]] || die "--work must be an absolute path"
 WORK=${WORK%/}
 mkdir -p "$OUT"
@@ -130,31 +125,20 @@ grep -q '^iso_name="wayland-lazy-setup"' "$PROFILE/profiledef.sh" || die "profil
 sed -i '/^grml-zsh-config$/d' "$PROFILE/packages.x86_64"
 grep -qx sudo "$PROFILE/packages.x86_64" || echo sudo >>"$PROFILE/packages.x86_64"
 
-# image-only packages: the laptop test tools (image/test-packages.txt) and
-# the live desktop's extras (image/live-packages.txt, empty now). mkarchiso
-# installs the profile's package list, so they go there, once each. Names
-# are checked against pacman first, so a typo stops the build now, not after
-# the root is built.
-step "Profile: image/test-packages.txt + image/live-packages.txt"
-mapfile -t test_pkgs < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^[[:space:]]*$/d' "$TEST_PKGS" "$LIVE_PKGS")
+# image-only packages: the live desktop's extras (image/live-packages.txt,
+# empty now). mkarchiso installs the profile's package list, so they go
+# there, once each. Names are checked against pacman first, so a typo stops
+# the build now, not after the root is built.
+step "Profile: image/live-packages.txt"
+mapfile -t live_pkgs < <(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^[[:space:]]*$/d' "$LIVE_PKGS")
 missing=()
-for p in "${test_pkgs[@]}"; do
+for p in "${live_pkgs[@]}"; do
 	pacman -Si "$p" >/dev/null 2>&1 || missing+=("$p")
 done
 ((${#missing[@]} == 0)) || die "not in the pacman repos (or the host needs pacman -Sy): ${missing[*]}"
-for p in "${test_pkgs[@]}"; do
+for p in "${live_pkgs[@]}"; do
 	grep -qxF "$p" "$PROFILE/packages.x86_64" || echo "$p" >>"$PROFILE/packages.x86_64"
 done
-
-# services the test tools need, enabled the way releng enables its own: as
-# symlinks in the overlay (mkarchiso copies symlinks as they are)
-enable_unit() { # enable_unit UNIT WANTS_DIR [ALIAS]
-	install -d "$OVERLAY/etc/systemd/system/$2"
-	ln -sfn "/usr/lib/systemd/system/$1" "$OVERLAY/etc/systemd/system/$2/$1"
-	[[ -z ${3:-} ]] || ln -sfn "/usr/lib/systemd/system/$1" "$OVERLAY/etc/systemd/system/$3"
-}
-enable_unit bluetooth.service bluetooth.target.wants dbus-org.bluez.service # bluetoothctl
-enable_unit pcscd.socket sockets.target.wants                               # pcsc_scan
 
 # accounts: keep the ones in the pre-filled root. releng's overlay would
 # replace /etc/passwd and /etc/shadow, dropping the system users (polkitd,
@@ -212,10 +196,6 @@ usermod -R "$ROOTFS" -p '' "$LIVE_USER" # no password, like releng's root
 step "Root: install.sh --root"
 # --live: leaves out disk-packages.txt (the ly greeter)
 "$REPO/install.sh" --root "$ROOTFS" --user "$LIVE_USER" --yes --live
-
-# the test script (image only, like its tools); install keeps the x bit
-# that the profile overlay would lose
-install -D -m 755 "$REPO/image/presale-test" "$ROOTFS/usr/local/bin/presale-test"
 
 # download caches; what was installed from them stays
 rm -rf "$ROOTFS$HOME_IN/.npm" "$ROOTFS$HOME_IN/.cache/uv"
