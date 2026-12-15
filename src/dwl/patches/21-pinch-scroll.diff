@@ -1,0 +1,146 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Tue, 15 Dec 2026 12:00:00 +0000
+Subject: [PATCH 21/21] pinch-scroll: two fingers scroll however they are placed
+
+libinput scrolls with two fingers only when they sit side by side,
+within 7mm of each other vertically. Placed one above the other (more
+than about 20 degrees from level), it waits until both have moved and
+calls it a pinch unless they moved the same way, and dwl dropped
+pinches, so nothing scrolled. dwl has no pinch zoom, so a two-finger
+pinch now scrolls by the movement of its centre: natural_scrolling and
+scroll_factor apply, it locks to one axis unless it starts out
+diagonally, and its end is an axis stop, for kinetic scrolling.
+---
+diff --git a/dwl.c b/dwl.c
+index 120b60f..10edc20 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -326,6 +326,9 @@ static void arrangelayer(Monitor *m, struct wl_list *list,
+ 		struct wlr_box *usable_area, int exclusive);
+ static void arrangelayers(Monitor *m);
+ static void axisnotify(struct wl_listener *listener, void *data);
++static void pinchbegin(struct wl_listener *listener, void *data);
++static void pinchend(struct wl_listener *listener, void *data);
++static void pinchupdate(struct wl_listener *listener, void *data);
+ static Monitor *barat(double x, double y);
+ static void beginmove(Client *c);
+ static void bufdestroy(struct wlr_buffer *buffer);
+@@ -568,6 +571,13 @@ static struct wl_listener cursor_button = {.notify = buttonpress};
+ static struct wl_listener cursor_frame = {.notify = cursorframe};
+ static struct wl_listener cursor_motion = {.notify = motionrelative};
+ static struct wl_listener cursor_motion_absolute = {.notify = motionabsolute};
++static struct wl_listener cursor_pinch_begin = {.notify = pinchbegin};
++static struct wl_listener cursor_pinch_update = {.notify = pinchupdate};
++static struct wl_listener cursor_pinch_end = {.notify = pinchend};
++/* a two-finger pinch, scrolled (pinchbegin): lock is the axes it scrolls,
++ * 0 until x, y (the movement so far) show which */
++enum { PinchVertical = 1, PinchHorizontal = 2 };
++static struct { int scrolling, lock; double x, y; } pinch;
+ static struct wl_listener gpu_reset = {.notify = gpureset};
+ static struct wl_listener layout_change = {.notify = updatemons};
+ static struct wl_listener new_idle_inhibitor = {.notify = createidleinhibitor};
+@@ -889,6 +899,83 @@ axisnotify(struct wl_listener *listener, void *data)
+ 			event->source, event->relative_direction);
+ }
+ 
++/* Two fingers on a touchpad scroll, however they are placed. libinput
++ * scrolls only when they sit side by side (within 7mm of each other
++ * vertically); placed one above the other it often decides they are a
++ * pinch, which dwl never passed on, so nothing happened. dwl has no pinch
++ * zoom, so a two-finger pinch now scrolls by the movement of its centre,
++ * locked to one axis as libinput's scrolling is, unless it starts out
++ * diagonally. */
++static void
++pinchaxis(uint32_t time, enum wl_pointer_axis orientation, double delta)
++{
++	/* natural_scrolling: the content follows the fingers */
++	wlr_seat_pointer_notify_axis(seat, time, orientation,
++			(natural_scrolling ? -delta : delta) * scroll_factor, 0,
++			WL_POINTER_AXIS_SOURCE_FINGER,
++			natural_scrolling ? WL_POINTER_AXIS_RELATIVE_DIRECTION_INVERTED
++			: WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
++}
++
++void
++pinchbegin(struct wl_listener *listener, void *data)
++{
++	struct wlr_pointer_pinch_begin_event *event = data;
++
++	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
++	pinch.scrolling = event->fingers == 2;
++	pinch.lock = 0;
++	pinch.x = pinch.y = 0;
++}
++
++void
++pinchupdate(struct wl_listener *listener, void *data)
++{
++	struct wlr_pointer_pinch_update_event *event = data;
++	double dx = event->dx, dy = event->dy;
++
++	if (!pinch.scrolling)
++		return;
++	wlr_idle_notifier_v1_notify_activity(idle_notifier, seat);
++	if (!pinch.lock) {
++		/* wait for 2 units of movement, then pick the axes */
++		pinch.x += dx;
++		pinch.y += dy;
++		if (hypot(pinch.x, pinch.y) < 2.0)
++			return;
++		if (fabs(pinch.x) < 0.5 * fabs(pinch.y))
++			pinch.lock = PinchVertical;
++		else if (fabs(pinch.y) < 0.5 * fabs(pinch.x))
++			pinch.lock = PinchHorizontal;
++		else
++			pinch.lock = PinchVertical | PinchHorizontal;
++		dx = pinch.x;
++		dy = pinch.y;
++	}
++	if (pinch.lock & PinchVertical)
++		pinchaxis(event->time_msec, WL_POINTER_AXIS_VERTICAL_SCROLL, dy);
++	if (pinch.lock & PinchHorizontal)
++		pinchaxis(event->time_msec, WL_POINTER_AXIS_HORIZONTAL_SCROLL, dx);
++	wlr_seat_pointer_notify_frame(seat);
++}
++
++void
++pinchend(struct wl_listener *listener, void *data)
++{
++	struct wlr_pointer_pinch_end_event *event = data;
++
++	/* a 0 delta from a finger is axis_stop: clients may scroll on
++	 * kinetically from here, as after libinput's own scrolling */
++	if (pinch.scrolling && pinch.lock) {
++		if (pinch.lock & PinchVertical)
++			pinchaxis(event->time_msec, WL_POINTER_AXIS_VERTICAL_SCROLL, 0);
++		if (pinch.lock & PinchHorizontal)
++			pinchaxis(event->time_msec, WL_POINTER_AXIS_HORIZONTAL_SCROLL, 0);
++		wlr_seat_pointer_notify_frame(seat);
++	}
++	pinch.scrolling = 0;
++}
++
+ Monitor *
+ barat(double x, double y)
+ {
+@@ -1320,6 +1407,9 @@ cleanuplisteners(void)
+ 	wl_list_remove(&cursor_axis.link);
+ 	wl_list_remove(&cursor_button.link);
+ 	wl_list_remove(&cursor_frame.link);
++	wl_list_remove(&cursor_pinch_begin.link);
++	wl_list_remove(&cursor_pinch_update.link);
++	wl_list_remove(&cursor_pinch_end.link);
+ 	wl_list_remove(&cursor_motion.link);
+ 	wl_list_remove(&cursor_motion_absolute.link);
+ 	wl_list_remove(&gpu_reset.link);
+@@ -3881,6 +3971,9 @@ setup(void)
+ 	wl_signal_add(&cursor->events.button, &cursor_button);
+ 	wl_signal_add(&cursor->events.axis, &cursor_axis);
+ 	wl_signal_add(&cursor->events.frame, &cursor_frame);
++	wl_signal_add(&cursor->events.pinch_begin, &cursor_pinch_begin);
++	wl_signal_add(&cursor->events.pinch_update, &cursor_pinch_update);
++	wl_signal_add(&cursor->events.pinch_end, &cursor_pinch_end);
+ 
+ 	cursor_shape_mgr = wlr_cursor_shape_manager_v1_create(dpy, 1);
+ 	wl_signal_add(&cursor_shape_mgr->events.request_set_shape, &request_set_cursor_shape);
