@@ -182,11 +182,11 @@ LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE
 static const enum libinput_config_accel_profile accel_profile = LIBINPUT_CONFIG_ACCEL_PROFILE_FLAT;
 /* touchpads and TrackPoints keep libinput's curve; flat makes TrackPoints crawl */
 static const enum libinput_config_accel_profile accel_profile_builtin = LIBINPUT_CONFIG_ACCEL_PROFILE_ADAPTIVE;
-/* pointer speed, -1.0 to 1.0 (libinput's 0.0 felt slow) */
-static const double accel_speed = 0.3;
+/* pointer speed, -1.0 to 1.0 (libinput's 0.0 felt slow, and so did 0.3) */
+static const double accel_speed = 0.7;
 /* scroll distance per wheel notch or touchpad swipe: 1.0 is libinput's own,
- * which scrolled far too quickly */
-static const double scroll_factor = 0.5;
+ * which scrolled far too quickly, and 0.5 still did */
+static const double scroll_factor = 0.25;
 
 /* You can choose between:
 LIBINPUT_CONFIG_TAP_MAP_LRM -- 1/2/3 finger tap maps to left/right/middle
