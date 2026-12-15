@@ -321,6 +321,43 @@ install_packages() {
 	fi
 }
 
+# ---------------------------------------------------------------- pinned packages
+
+# pin_packages: hold each package in pinned-packages.txt ("NAME VERSION") at
+# that version, from the Arch Linux Archive, and list it in pacman.conf's
+# IgnorePkg so pacman -Syu leaves it there. Why each one is pinned, and when
+# to unpin it: CLAUDE.md. Runs after install_packages, which may have just
+# installed the repos' newer version. The IgnorePkg line sits under a marker
+# line and is rewritten each run, so an empty list takes it away again.
+PIN_MARK="# wayland-lazy-setup: pinned-packages.txt (see its CLAUDE.md)"
+pin_packages() {
+	local conf=$ROOT/etc/pacman.conf name version have
+	local -a names=() urls=()
+	while read -r name version; do
+		[[ -n $version ]] || die "pinned-packages.txt: $name has no version"
+		names+=("$name")
+		have=$(pacman ${ROOT:+--root "$ROOT"} -Q "$name" 2>/dev/null || true)
+		[[ $have == "$name $version" ]] ||
+			urls+=("https://archive.archlinux.org/packages/${name:0:1}/$name/$name-$version-x86_64.pkg.tar.zst")
+	done < <(read_list "$REPO/pinned-packages.txt")
+	step "Pinned packages: ${names[*]:-none}"
+
+	local -a noconfirm=()
+	((YES)) && noconfirm=(--noconfirm)
+	if ((${#urls[@]} == 0)); then
+		info "already at their pinned versions"
+	elif [[ -z $ROOT ]]; then
+		as_root pacman -U ${noconfirm[@]+"${noconfirm[@]}"} "${urls[@]}"
+	else
+		as_root arch-chroot "$ROOT" pacman -U ${noconfirm[@]+"${noconfirm[@]}"} "${urls[@]}"
+	fi
+
+	as_root sed -i "/^$PIN_MARK\$/{N;d}" "$conf"
+	if ((${#names[@]})); then
+		as_root sed -i "/^\[options\]\$/a $PIN_MARK\nIgnorePkg = ${names[*]}" "$conf"
+	fi
+}
+
 # ---------------------------------------------------------------- build
 
 # fetch NAME URL COMMIT [TAG]: a clean checkout of COMMIT in $CACHE/src/NAME
@@ -737,7 +774,7 @@ main() {
 	((DRY_RUN)) && info "dry run: nothing will be changed"
 	confirm "Go ahead?" || die "cancelled"
 
-	((DO_PACKAGES)) && install_packages
+	((DO_PACKAGES)) && { install_packages; pin_packages; }
 	resolve_user # after packages: pacstrap may have just created the target
 	((DO_BUILD)) && build_all
 	((DO_CONFIG)) && configure

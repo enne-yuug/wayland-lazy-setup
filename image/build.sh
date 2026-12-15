@@ -202,6 +202,16 @@ rm -rf "$ROOTFS$HOME_IN/.npm" "$ROOTFS$HOME_IN/.cache/uv"
 
 # ---------------------------------------------------------------- ISO
 
+# pinned packages (pinned-packages.txt; why, and when to unpin: CLAUDE.md):
+# install.sh has put them in the root at their version. mkarchiso's pacstrap
+# installs releng's packages on top with the profile's pacman.conf, so it
+# gets the same IgnorePkg.
+mapfile -t pinned < <(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$REPO/pinned-packages.txt" | awk '{ print $1 }')
+if ((${#pinned[@]})); then
+	sed -i "/^\[options\]\$/a IgnorePkg = ${pinned[*]}" "$PROFILE/pacman.conf"
+	grep -qx "IgnorePkg = ${pinned[*]}" "$PROFILE/pacman.conf" || die "releng's pacman.conf has no [options]; update image/build.sh"
+fi
+
 step "mkarchiso"
 mkarchiso -v -w "$WORK/work" -o "$OUT" "$PROFILE"
 

@@ -1,0 +1,6 @@
+# Packages held at an older version: NAME VERSION, the version as Arch
+# builds it (pkgver-pkgrel). install.sh installs it from the Arch Linux
+# Archive and adds NAME to IgnorePkg in /etc/pacman.conf. Why each one is
+# here, and how to tell when it can go: CLAUDE.md. '#' starts a comment.
+
+libinput 1.32.0-2   # 1.33.0 aborts in its touchpad tap code (15 Dec 2026)

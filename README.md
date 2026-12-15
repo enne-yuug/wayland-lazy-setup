@@ -27,7 +27,7 @@ The script is safe to re-run. Every step checks first and skips what's done:
 
 | Step | What it does |
 |---|---|
-| packages | `pacman -Syu --needed` from `packages.txt` + `build-packages.txt` |
+| packages | `pacman -Syu --needed` from `packages.txt` + `build-packages.txt`; then `pinned-packages.txt` held back at its versions (from the Arch Linux Archive, and `IgnorePkg` in `/etc/pacman.conf`): libinput 1.32.0-2, as 1.33.0 crashes the session (see `CLAUDE.md`) |
 | build | dwl from the pinned upstream commit in `src/<name>/PIN`, with `src/<name>/patches/*.diff` (in order) and, for dwl, `src/dwl/config.h`, installed to `/usr/local`. It rebuilds only when PIN, patches or config.h change. powerlevel10k (AUR-only) is installed from a pinned commit to `/usr/local/share/zsh-theme-powerlevel10k`. |
 | config | Symlinks `home/` into your home: each file at the top level, each entry of `.config/`, each file of `.local/bin/`. Anything already there is moved aside as `*.bak-<date>`, except broken symlinks (say into the repo's old location, after it was moved), which are just removed. Copies the default wallpapers (`wallpapers/`) into `~/wallpapers` if it has no images. Then installs `system/` into `/`, sets up the login screen (`greeter/`, below), makes zsh your login shell, and enables NetworkManager, unless something else (systemd-networkd, iwd, …) already runs the network. Where systemd-boot is the boot loader it sets `timeout 0` in its `loader.conf`, so the machine boots straight into the default entry with no menu (hold Space while it starts to get the menu). |
 | user-tools | nvim plugins (at the `lazy-lock.json` commits), treesitter parsers, Mason LSPs/tools and blink.cmp's matcher, via `scripts/nvim-bootstrap.lua`; `jupytext` (uv tool); gitstatusd for the prompt. |
@@ -218,6 +218,8 @@ install.sh                  the only entry point
 packages.txt                pacman packages for the desktop
 disk-packages.txt           the login screen: greetd, nwg-hello, labwc (not on the live ISO)
 build-packages.txt          what building dwl needs
+pinned-packages.txt         packages held at an older version (libinput; why: CLAUDE.md)
+CLAUDE.md                   notes for Claude Code: why libinput is pinned, how to tell it is fixed
 src/dwl/                    PIN (upstream url, ref, commit), patches/*.diff, config.h
 src/powerlevel10k/PIN       prompt theme, pinned (AUR-only)
 home/                       mirrors $HOME: .zprofile, .zshrc, .p10k.zsh,
