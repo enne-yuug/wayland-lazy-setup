@@ -810,6 +810,27 @@ enable_settings_services() {
 	done
 }
 
+# setup_sudo_fingerprint: sudo takes a finger on the reader (fprintd) as well
+# as the password: one line at the top of /etc/pam.d/sudo, under a marker.
+# PAM asks one after the other, so sudo waits for a finger first, and for the
+# password after a failed scan or 10 seconds (the least pam_fprintd allows).
+# Straight to the password without a reader, with no finger enrolled, or
+# over SSH. The "-" skips the line if fprintd is ever removed, so sudo can't
+# break. Not for a live image, whose sudo asks for nothing.
+setup_sudo_fingerprint() {
+	local conf=$ROOT/etc/pam.d/sudo mark="# wayland-lazy-setup: fingerprint (install.sh setup_sudo_fingerprint)"
+	local line="-auth sufficient pam_fprintd.so max-tries=1 timeout=10"
+	((LIVE)) && return 0
+	if [[ ! -f $conf ]]; then
+		((DRY_RUN)) || warn "no $conf, so no fingerprint for sudo"
+		return 0
+	fi
+	grep -q 'pam_fprintd\.so' "$conf" && return 0
+	info "sudo: fingerprint or password ($conf)"
+	# before the first auth line
+	as_root sed -i "0,/^-\?auth[[:space:]]/s//$mark\n$line\n&/" "$conf"
+}
+
 # skip_boot_menu: systemd-boot starts its default entry straight away,
 # without showing its menu ("timeout 0"; hold Space while it starts to get
 # the menu back). Only where systemd-boot is the boot loader: GRUB and the
@@ -846,6 +867,7 @@ configure() {
 	setup_greeter
 	setup_panel_profile
 	enable_settings_services
+	setup_sudo_fingerprint
 	skip_boot_menu
 }
 
@@ -910,7 +932,7 @@ main() {
 		info "Super+Shift+Q leaves dwl."
 		# a reader with no finger enrolled yet (no reader: fprintd-list fails)
 		if fprintd-list "$TARGET_USER" 2>/dev/null | grep -q 'no fingers enrolled'; then
-			info "Fingerprint reader found: run fprintd-enroll to unlock the screen with a finger."
+			info "Fingerprint reader found: run fprintd-enroll to unlock the screen and use sudo with a finger."
 		fi
 	fi
 }
