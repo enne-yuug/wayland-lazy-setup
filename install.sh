@@ -895,7 +895,10 @@ main() {
 
 	((DO_PACKAGES)) && { install_packages; pin_packages; }
 	resolve_user # after packages: pacstrap may have just created the target
-	((DO_PACKAGES && DO_AUR)) && install_aur
+	# the desktop doesn't need these, so a failed AUR build doesn't stop it
+	if ((DO_PACKAGES && DO_AUR)); then
+		install_aur || warn "AUR packages failed (see above); carrying on. Re-run ./install.sh to try again"
+	fi
 	((DO_BUILD)) && build_all
 	((DO_CONFIG)) && configure
 	((DO_USER_TOOLS)) && user_tools
