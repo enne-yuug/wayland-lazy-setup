@@ -237,7 +237,7 @@ wallpaper and the theme colours are converted to the profile
 (`display-gamma.service`, a user unit that runs `src/display-gamma`), and
 Firefox colour-manages pages with it. `install.sh` matches the panel by the
 model name in its EDID. Now there's one: the ThinkPad T14 Gen 1's BOE
-NV140FHM-N48 (see `machines/README.md`). On other machines nothing changes.
+NV140FHM-N48 (see `machines/README.md`). On other machines nothing changes. While a monitor is plugged in, its profile is used instead (`machines/viewsonic-vx3276-qhd`, made from its EDID by `scripts/edid-icc.py`), or sRGB if it has none; restart Firefox after docking for it to notice.
 
 ## Keeping it in sync
 

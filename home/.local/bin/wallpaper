@@ -20,6 +20,9 @@
 #                       it yet; wallpaper --shown then does (dwl-startup,
 #                       when the lock screen comes first and needs both)
 #   wallpaper --colors  only redo the colours of the current wallpaper
+#   wallpaper --follow  stay running, and redo both for the other screen's
+#                       colour profile when a monitor comes or goes
+#                       (dwl-startup)
 #
 # The colours go to ~/.cache/wayland-lazy-setup/: colors.rasi, which
 # ~/.config/rofi/config.rasi imports over its Monokai defaults (rofi reads it
@@ -38,7 +41,11 @@
 # measured one, e.g. from a Notebookcheck review of the laptop): the
 # wallpaper is shown converted from sRGB to that profile (a cached copy in
 # $cache), and so are all the colours above, as Firefox does with
-# gfx.color_management.display_profile. On a narrow-gamut laptop panel that
+# gfx.color_management.display_profile. With a monitor plugged in, its own
+# profile counts instead ($monitors, from machines/; sRGB if it has none): the
+# monitor looks right and the laptop's screen a little off.
+# ~/.local/share/icc/current.icc is the one in use, for Firefox, which reads it
+# when it starts. On a narrow-gamut laptop panel that
 # undoes the washed-out look. Colours are still read from the original image.
 
 set -eu
@@ -54,7 +61,36 @@ greeted=${WALLPAPER_GREETER:-/var/cache/wayland-lazy-setup-greeter/wallpaper}
 booted=/run/wayland-lazy-setup/wallpaper
 # the name of the chosen image, for that screen at the next boot
 told=${WALLPAPER_CACHE:-/usr/local/share/backgrounds/wayland-lazy-setup}/state/chosen
-icc=${WALLPAPER_ICC:-${XDG_DATA_HOME:-$HOME/.local/share}/icc/display.icc}
+iccdir=${XDG_DATA_HOME:-$HOME/.local/share}/icc
+monitors=/usr/local/share/color/icc/monitors # MODEL.icm, the model as in its EDID
+drm=${WALLPAPER_DRM:-/sys/class/drm}          # override for testing
+
+# profile: print the colour profile to use: a plugged-in monitor's, nothing if
+# it has none, or the built-in screen's when there's no monitor
+profile() {
+	ext=0
+	for con in "$drm"/card*-*; do
+		case $con in *-eDP-* | *-LVDS-* | *-DSI-* | *-Writeback-*) continue ;; esac
+		[ "$(cat "$con/status" 2>/dev/null)" = connected ] || continue
+		ext=1
+		for p in "$monitors"/*.icm; do
+			[ -r "$p" ] || continue
+			model=${p##*/}
+			if grep -a -q -F -- "${model%.icm}" "$con/edid" 2>/dev/null; then
+				printf '%s\n' "$p"
+				return 0
+			fi
+		done
+	done
+	[ "$ext" = 1 ] || [ ! -r "$iccdir/display.icc" ] || readlink -f "$iccdir/display.icc"
+}
+icc=${WALLPAPER_ICC-$(profile)}
+
+# current.icc, for Firefox: only where the built-in screen has a profile, as
+# only there install.sh tells Firefox to read it
+if [ -z "${WALLPAPER_ICC-}" ] && [ -r "$iccdir/display.icc" ]; then
+	if [ -n "$icc" ]; then ln -sfn "$icc" "$iccdir/current.icc"; else rm -f "$iccdir/current.icc"; fi
+fi
 
 # managed: true if this machine has a display profile (and lcms2's tificc,
 # which ImageMagick pulls in)
@@ -78,7 +114,10 @@ icc_image() {
 		if magick "$1[0]" -strip -depth 8 -type TrueColor -compress none "$tmp.in.tif" &&
 			tificc -t1 -o"$icc" "$tmp.in.tif" "$tmp.out.tif" &&
 			magick "$tmp.out.tif" -strip -quality 95 "$tmp.jpg"; then
-			rm -f "$cache"/icc-wallpaper-*.jpg
+			# keep the last one too: the same image for the other screen
+			# shellcheck disable=SC2012
+			ls -t "$cache"/icc-wallpaper-*.jpg 2>/dev/null | tail -n +2 |
+				while IFS= read -r f; do rm -f "$f"; done
 			mv "$tmp.jpg" "$out"
 		else
 			echo "wallpaper: couldn't convert $1 to $icc" >&2
@@ -300,7 +339,7 @@ show() {
 
 case ${1-} in
 -h | --help)
-	sed -n '2,22s/^# \{0,1\}//p' "$0"
+	sed -n '2,25s/^# \{0,1\}//p' "$0"
 	exit
 	;;
 --colors)
@@ -308,6 +347,21 @@ case ${1-} in
 	[ -r "$img" ] || img=$(pick)
 	[ -n "$img" ] || { echo "wallpaper: no wallpaper set" >&2; exit 1; }
 	colors "$img"
+	;;
+--follow)
+	# line by line, not when a buffer is full
+	stdbuf -oL udevadm monitor --udev --subsystem-match=drm | while read -r _; do
+		new=$(profile)
+		[ "$new" != "$icc" ] || continue
+		sleep 1 # let the monitor come up
+		icc=$(profile)
+		img=$(readlink -f "$shown" 2>/dev/null || true)
+		[ ! -r "$img" ] || "$0" --redo
+	done
+	;;
+--redo)
+	img=$(readlink -f "$shown" 2>/dev/null || true)
+	[ ! -r "$img" ] || show "$img"
 	;;
 --random)
 	img=$(random)

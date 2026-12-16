@@ -768,6 +768,16 @@ setup_panel_profile() {
 		info "panel profile: none in a live image"
 		return
 	fi
+	# monitors' profiles: all of them, as one may be plugged in at any time;
+	# ~/.local/bin/wallpaper picks by the model name in its EDID
+	for dir in "$REPO"/machines/*/; do
+		[[ -r $dir/monitor ]] || continue
+		icm=$(find "$dir" -maxdepth 1 -type f -iname '*.ic[cm]' -print -quit)
+		[[ -n $icm ]] || continue
+		dst=/usr/local/share/color/icc/monitors/$(head -n 1 "$dir/monitor").icm
+		info "monitor profile: $dst"
+		cmp -s "$icm" "$ROOT$dst" || as_root install -D -m 644 "$icm" "$ROOT$dst"
+	done
 	for dir in "$REPO"/machines/*/; do
 		[[ -r $dir/panel ]] || continue
 		model=$(head -n 1 "$dir/panel")
@@ -786,6 +796,12 @@ setup_panel_profile() {
 				as_home ln -sfn "$dst" "$link"
 				chown_user "$link"
 			fi
+			# the one in use, which `wallpaper` switches to a plugged-in
+			# monitor's; Firefox reads it as it starts
+			if [[ ! -e ${link%/*}/current.icc ]]; then
+				as_home ln -sfn "$dst" "${link%/*}/current.icc"
+				chown_user "${link%/*}/current.icc"
+			fi
 			ff=$ROOT/usr/lib/firefox/browser/defaults/preferences
 			if [[ -d $ff ]] || ((DRY_RUN)); then
 				info "  Firefox: colour-managed with it"
@@ -794,9 +810,9 @@ setup_panel_profile() {
 				else
 					printf '%s\n' \
 						'// wayland-lazy-setup (install.sh setup_panel_profile): colour-manage' \
-						"// everything with this panel's measured profile ($model)." \
+						"// everything with the profile of the screen in use (~/.local/bin/wallpaper)." \
 						'pref("gfx.color_management.mode", 1);' \
-						"pref(\"gfx.color_management.display_profile\", \"$dst\");" \
+						"pref(\"gfx.color_management.display_profile\", \"$TARGET_HOME_IN/.local/share/icc/current.icc\");" \
 						'pref("gfx.color_management.enablev4", false);' |
 						as_root tee "$ff/wayland-lazy-setup-icc.js" >/dev/null
 				fi

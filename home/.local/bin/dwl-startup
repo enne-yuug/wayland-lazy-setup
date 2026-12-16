@@ -38,6 +38,10 @@ swayidle -w before-sleep lock lock lock &
 # one is plugged in
 command -v kanshi >/dev/null && displays --watch &
 
+# The wallpaper and colours in the monitor's colour profile while one is
+# plugged in, in the laptop screen's otherwise
+wallpaper --follow &
+
 # Notifications (~/.config/mako): top right, gone after 5 seconds. Without
 # a notification daemon blueman and others open dialog windows instead.
 mako &

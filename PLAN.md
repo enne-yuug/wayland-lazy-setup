@@ -286,3 +286,5 @@ The user wanted a graphical settings app ("Settings" with a gear in rofi: Wi-Fi,
 
 16 Dec 2026, Displays added: wdisplays arranges the monitors but saves nothing, and kanshi restores them but has no window, so `~/.local/bin/displays` runs the first and, when it's closed, writes what `wlr-randr` reports as a kanshi profile (one per set of monitors, in `~/.local/state/wayland-lazy-setup/displays`). nwg-displays was no use: it only supports sway and Hyprland.
 
+Colour when docked (16 Dec 2026): the user wants the monitor right and the laptop off, so `wallpaper --follow` switches to a plugged-in monitor's profile (`machines/*/monitor`). No measured profile for the ViewSonic VX3276-QHD turned up (Notebookcheck, RTINGS, ViewSonic's site), so its one is made from its EDID. The monitor looked washed out even with the panel's profile, which raises saturation about 20% there: the cause is elsewhere, perhaps its own settings.
+
