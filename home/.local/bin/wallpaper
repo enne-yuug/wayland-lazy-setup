@@ -16,6 +16,9 @@
 #   wallpaper IMAGE     switch to IMAGE now and keep it at every login
 #   wallpaper --random  switch to another random one now, and go back to
 #                       the login screen's (or a random one) at every login
+#   wallpaper --pick    choose as at login, colours included, but don't show
+#                       it yet; wallpaper --shown then does (dwl-startup,
+#                       when the lock screen comes first and needs both)
 #   wallpaper --colors  only redo the colours of the current wallpaper
 #
 # The colours go to ~/.cache/wayland-lazy-setup/: colors.rasi, which
@@ -47,6 +50,10 @@ chosen=$state/wallpaper # symlink: the image picked with `wallpaper IMAGE`
 shown=$state/shown      # symlink: the image on screen now
 # symlink: the image on the login screen (/usr/local/bin/wayland-lazy-setup-greeter)
 greeted=${WALLPAPER_GREETER:-/var/cache/wayland-lazy-setup-greeter/wallpaper}
+# the name of the image on the disk password screen (splash/ in the repo)
+booted=/run/wayland-lazy-setup/wallpaper
+# the name of the chosen image, for that screen at the next boot
+told=${WALLPAPER_CACHE:-/usr/local/share/backgrounds/wayland-lazy-setup}/state/chosen
 icc=${WALLPAPER_ICC:-${XDG_DATA_HOME:-$HOME/.local/share}/icc/display.icc}
 
 # managed: true if this machine has a display profile (and lcms2's tificc,
@@ -246,10 +253,27 @@ greeter() {
 	fi
 }
 
-# pick: the chosen image, else the login screen's, else a random one
+# boot: the image the disk password screen showed, when this is the session
+# that started by itself after it
+boot() {
+	[ -n "${DWL_START_LOCKED-}" ] && [ -r "$booted" ] && read -r b <"$booted" || return 1
+	[ -n "$b" ] && [ -r "$walls/${b##*/}" ] && readlink -f "$walls/${b##*/}"
+}
+
+# tell NAME: the image chosen (none: ""), for the next boot's disk password
+# screen (wayland-lazy-setup-splash.path waits for it)
+tell() {
+	[ -w "${told%/state/*}" ] || return 0
+	mkdir -p "${told%/*}" && printf '%s\n' "$1" >"$told"
+}
+
+# pick: the chosen image, else the disk password screen's or the login
+# screen's, else a random one
 pick() {
 	if [ -r "$chosen" ]; then
 		readlink -f "$chosen"
+	elif boot; then
+		:
 	else
 		greeter || random
 	fi
@@ -276,7 +300,7 @@ show() {
 
 case ${1-} in
 -h | --help)
-	sed -n '2,18s/^# \{0,1\}//p' "$0"
+	sed -n '2,22s/^# \{0,1\}//p' "$0"
 	exit
 	;;
 --colors)
@@ -289,14 +313,22 @@ case ${1-} in
 	img=$(random)
 	[ -n "$img" ] || { echo "wallpaper: no images in $walls" >&2; exit 1; }
 	rm -f "$chosen"
+	tell ""
 	show "$img"
 	;;
-"")
+"" | --pick | --shown)
 	# login: colours first, so the launcher matches from the start
-	img=$(pick)
+	if [ "${1-}" = --shown ]; then
+		img=$(readlink -f "$shown" 2>/dev/null || true)
+	else
+		img=$(pick)
+	fi
 	[ -n "$img" ] || exit 0 # dwl's root colour shows instead
-	colors "$img" || echo "wallpaper: couldn't read colours from $img" >&2
-	mark "$img"
+	if [ "${1-}" != --shown ]; then
+		colors "$img" || echo "wallpaper: couldn't read colours from $img" >&2
+		mark "$img"
+	fi
+	[ "${1-}" != --pick ] || exit 0
 	exec swaybg -m fill -i "$(icc_image "$img")" </dev/null
 	;;
 -*)
@@ -309,5 +341,6 @@ case ${1-} in
 	show "$img"
 	mkdir -p "$state"
 	ln -sfn "$img" "$chosen"
+	tell "${img##*/}"
 	;;
 esac

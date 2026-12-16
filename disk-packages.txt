@@ -9,6 +9,10 @@ greetd
 nwg-hello
 labwc
 
+# --- the disk password screen, made to look like the lock screen (splash/,
+#     set up by install.sh on a machine with LUKS)
+plymouth
+
 # --- building the live ISO (image/build.sh): archiso, and pacstrap/arch-chroot
 #     for install.sh --root
 archiso

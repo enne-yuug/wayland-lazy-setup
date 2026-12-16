@@ -1,0 +1,152 @@
+# wayland-lazy-setup: the disk password screen, made to look like the lock
+# screen that follows it (home/.config/hyprlock/hyprlock.conf; change them
+# together): the date and the time, a padlock in a raised disc with "Locked"
+# under it, and the password field, over a blurred wallpaper.
+#
+# The pictures are made by /usr/local/bin/wayland-lazy-setup-splash:
+# background.png and panel.png (the disc and the field) per wallpaper, the
+# words and the clock's digits once. Plymouth has no clock: the time and date
+# come in as status updates, "clock|14:36|Wednesday 16 December", from our
+# initramfs hook.
+
+Window.SetBackgroundTopColor(0, 0, 0);
+Window.SetBackgroundBottomColor(0, 0, 0);
+
+cx = Window.GetX() + Window.GetWidth() / 2;
+cy = Window.GetY() + Window.GetHeight() / 2;
+
+# put SPRITE's IMAGE with its centre at X, Y (from the screen's centre, down)
+fun place(sprite, image, x, y, z)
+{
+	sprite.SetImage(image);
+	sprite.SetPosition(Math.Int(cx + x - image.GetWidth() / 2),
+		Math.Int(cy + y - image.GetHeight() / 2), z);
+}
+
+# the wallpaper: fills the screen, its edges cropped
+back = Image("background.png");
+scale = Window.GetWidth() / back.GetWidth();
+if (back.GetHeight() * scale < Window.GetHeight())
+	scale = Window.GetHeight() / back.GetHeight();
+back = back.Scale(Math.Int(back.GetWidth() * scale + 1), Math.Int(back.GetHeight() * scale + 1));
+back_sprite = Sprite();
+place(back_sprite, back, 0, 0, 0);
+
+panel_sprite = Sprite();
+place(panel_sprite, Image("panel.png"), 0, 0, 1);
+locked_sprite = Sprite();
+place(locked_sprite, Image("locked.png"), 0, 114, 2);
+
+# --- the clock
+for (i = 0; i < 10; i++)
+	digit[i] = Image("digit-" + i + ".png");
+colon = Image("digit-colon.png");
+for (i = 0; i < 5; i++)
+	clock_sprite[i] = Sprite();
+date_sprite = Sprite();
+date_shadow = Sprite();
+shown_time = "";
+shown_date = "";
+
+fun status_callback(status)
+{
+	status = String(status);
+	if (status.SubString(0, 6) != "clock|")
+		return;
+	time = String(status.SubString(6, 11));
+	date = status.SubString(12, 60);
+	if (time != shown_time)
+	{
+		global.shown_time = time;
+		for (i = 0; i < 5; i++)
+		{
+			image = colon;
+			for (n = 0; n < 10; n++)
+				if (time.CharAt(i) == "" + n)
+					image = digit[n];
+			# 52.8 pixels: the width of a digit at this size
+			place(clock_sprite[i], image, (i - 2) * 52.8, -137, 2);
+		}
+	}
+	if (date != shown_date)
+	{
+		global.shown_date = date;
+		place(date_shadow, Image.Text(date, 0, 0, 0, 0.5, "GoMono Nerd Font 13"), 0, -198, 2);
+		place(date_sprite, Image.Text(date, 0.973, 0.973, 0.949, 0.85, "GoMono Nerd Font 13"), 0, -199, 3);
+	}
+}
+Plymouth.SetUpdateStatusFunction(status_callback);
+
+# --- the password field
+field_y = 164;
+hint_sprite = Sprite();
+caps_sprite = Sprite();
+place(caps_sprite, Image("caps.png"), 0, 208, 2);
+caps_sprite.SetOpacity(0);
+hint.password = Image("password.png");
+hint.wrong = Image("wrong.png");
+hint.unlocking = Image("unlocking.png");
+bullet = Image("bullet.png");
+max_bullets = 24; # as many as fit
+for (i = 0; i < max_bullets; i++)
+	bullet_sprite[i] = Sprite();
+typed = 0;  # characters in the field
+asking = 0;
+tries = 0;
+
+fun show_field(image, bullets)
+{
+	if (bullets > 0)
+		hint_sprite.SetOpacity(0);
+	else
+	{
+		place(hint_sprite, image, 0, field_y, 2);
+		hint_sprite.SetOpacity(1);
+	}
+	if (bullets > max_bullets)
+		bullets = max_bullets;
+	for (i = 0; i < max_bullets; i++)
+	{
+		if (i < bullets)
+		{
+			place(bullet_sprite[i], bullet, (i - (bullets - 1) / 2) * 10, field_y, 2);
+			bullet_sprite[i].SetOpacity(1);
+		}
+		else
+			bullet_sprite[i].SetOpacity(0);
+	}
+}
+
+fun password_callback(prompt, bullets)
+{
+	global.asking = 1;
+	global.typed = bullets;
+	if (tries > 0)
+		show_field(hint.wrong, bullets);
+	else
+		show_field(hint.password, bullets);
+}
+Plymouth.SetDisplayPasswordFunction(password_callback);
+
+# Enter: the password is being checked. Stays up until the desktop takes over
+fun normal_callback()
+{
+	if (asking)
+	{
+		global.asking = 0;
+		global.tries++;
+		show_field(hint.unlocking, 0);
+	}
+}
+Plymouth.SetDisplayNormalFunction(normal_callback);
+
+show_field(hint.password, 0);
+
+fun refresh_callback()
+{
+	if (asking && Plymouth.GetCapslockState())
+		caps_sprite.SetOpacity(1);
+	else
+		caps_sprite.SetOpacity(0);
+}
+Plymouth.SetRefreshFunction(refresh_callback);

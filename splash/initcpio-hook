@@ -1,0 +1,44 @@
+#!/usr/bin/ash
+# /etc/initcpio/hooks/wayland-lazy-setup-splash, from wayland-lazy-setup
+# (splash/): runs in the initramfs, before plymouth starts.
+#
+# The wallpaper for this boot was left next to the kernel image by
+# /usr/local/bin/wayland-lazy-setup-splash (wayland-lazy-setup.cred, a tar),
+# and systemd's boot stub hands it over in /.extra/credentials. Without it,
+# or if it's damaged, the one built into the theme shows. Which one it was
+# goes to /run/wayland-lazy-setup/wallpaper, for the desktop.
+
+run_hook() {
+	local theme=/usr/share/plymouth/themes/wayland-lazy-setup new=/tmp/wls-splash f ok=1
+	mkdir -p "$new" /run/wayland-lazy-setup
+	if tar -xf /.extra/credentials/wayland-lazy-setup.cred -C "$new" 2>/dev/null; then
+		for f in background.png panel.png wallpaper; do
+			[ -f "$new/$f" ] && [ -s "$new/$f" ] || ok=0
+		done
+		[ "$ok" = 1 ] && cp "$new/background.png" "$new/panel.png" "$new/wallpaper" "$theme/"
+	fi
+	rm -rf "$new"
+	cp "$theme/wallpaper" /run/wayland-lazy-setup/wallpaper 2>/dev/null
+
+	# the clock: plymouth has none, so tell it the time
+	(
+		n=0
+		until plymouth --ping 2>/dev/null; do
+			n=$((n + 1))
+			[ "$n" -gt 100 ] && exit
+			sleep 0.1
+		done
+		while plymouth --ping 2>/dev/null; do
+			plymouth update --status="clock|$(date '+%H:%M|%A %-d %B')"
+			sleep 1
+		done
+	) </dev/null >/dev/null 2>&1 &
+	wls_clock=$!
+}
+
+run_latehook() {
+	[ -n "$wls_clock" ] && kill "$wls_clock" 2>/dev/null
+	# plymouth's own hook still says /new_root, where mkinitcpio used to
+	# mount the root
+	plymouth update-root-fs --new-root-dir=/sysroot 2>/dev/null
+}

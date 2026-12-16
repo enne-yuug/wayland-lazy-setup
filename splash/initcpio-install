@@ -1,0 +1,17 @@
+#!/bin/bash
+# /etc/initcpio/install/wayland-lazy-setup-splash, from wayland-lazy-setup
+# (splash/): see the hook of the same name. The theme's files and font come
+# with the plymouth hook; this adds date and the time zone, for the clock.
+
+build() {
+	add_binary date # mkinitcpio's busybox has none
+	add_file "$(readlink -f /etc/localtime)" /etc/localtime
+	add_runscript
+}
+
+help() {
+	cat <<'HELPEOF'
+The disk password screen's wallpaper for this boot, and its clock
+(wayland-lazy-setup). Goes before the plymouth hook.
+HELPEOF
+}

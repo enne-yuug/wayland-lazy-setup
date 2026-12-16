@@ -1,0 +1,14 @@
+# /usr/share/plymouth/themes/wayland-lazy-setup, from wayland-lazy-setup
+# (splash/; install.sh puts it there): the disk password screen
+[Plymouth Theme]
+Name=wayland-lazy-setup
+Description=The disk password screen, made to look like the lock screen
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/wayland-lazy-setup
+ScriptFile=/usr/share/plymouth/themes/wayland-lazy-setup/wayland-lazy-setup.script
+# the plymouth mkinitcpio hook takes the fonts to add from here; a font with
+# "mono" in its name is drawn with the second
+Font=GoMono Nerd Font
+MonospaceFont=GoMono Nerd Font

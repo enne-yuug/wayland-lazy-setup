@@ -7,6 +7,8 @@
 #   lock    lock now (Super+Ctrl+Q, as Ctrl+Cmd+Q on the Mac); swayidle runs
 #           it before the machine sleeps, so closing the lid locks
 #           (dwl-startup)
+#   lock --wait   the same, but return once it's unlocked again; fails if
+#           the lock screen couldn't run (dwl-startup, at the first login)
 #
 # hyprlock draws the date and time, a padlock in a raised disc ("Locked")
 # and the password field (~/.config/hyprlock/hyprlock.conf and panel.svg)
@@ -19,13 +21,19 @@ state=${XDG_STATE_HOME:-$HOME/.local/state}/wayland-lazy-setup
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/wayland-lazy-setup
 conf=${XDG_CONFIG_HOME:-$HOME/.config}/hyprlock
 
+wait=0
+[ "${1-}" = --wait ] && wait=1
+
 # already locked: a second one would fail to get the lock anyway
 pgrep -xu "$(id -u)" hyprlock >/dev/null && exit 0
 
 # hyprlock or its config not there yet (a machine set up before it replaced
 # gtklock, until install.sh runs again): lock plainly rather than not at all
 if ! command -v hyprlock >/dev/null || [ ! -r "$conf/hyprlock.conf" ]; then
-	command -v swaylock >/dev/null && exec swaylock -f -c 000000
+	if command -v swaylock >/dev/null; then
+		[ "$wait" = 1 ] && exec swaylock -c 000000
+		exec swaylock -f -c 000000
+	fi
 	echo "lock: neither hyprlock nor swaylock is installed" >&2
 	exit 1
 fi
@@ -93,10 +101,15 @@ log=$cache/lock/hyprlock.log
 : >"$log"
 (
 	for _ in 1 2 3; do
-		hyprlock --no-fade-in --config "$cache/lock/hyprlock.conf" && break
+		hyprlock --no-fade-in --config "$cache/lock/hyprlock.conf" && exit 0
 		sleep 1
 	done
+	exit 1
 ) </dev/null >>"$log" 2>&1 &
+if [ "$wait" = 1 ]; then
+	wait "$!"
+	exit
+fi
 
 # wait until the compositor says the screen is locked (5 seconds at most)
 i=0

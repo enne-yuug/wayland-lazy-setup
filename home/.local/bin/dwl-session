@@ -40,7 +40,11 @@ mkdir -p ${log:h}
 # dwl reads the bar's status text from stdin (see dwl-status). Process
 # substitution, not a pipe: zsh would wait for dwl-status to notice dwl is
 # gone, which takes until its next update.
-dwl -s dwl-startup < <(dwl-status 2>>$log) 2>>$log
+#
+# DWL_START_LOCKED, from greetd at boot (/etc/greetd/config.toml): nobody has
+# logged in yet, so dwl starts locked (-l) and dwl-startup puts the lock
+# screen up first.
+dwl ${DWL_START_LOCKED:+-l} -s dwl-startup < <(dwl-status 2>>$log) 2>>$log
 st=$?
 ((st)) && tail -n 20 $log >&2
 exit $st

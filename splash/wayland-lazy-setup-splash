@@ -1,0 +1,140 @@
+#!/bin/sh
+# wayland-lazy-setup-splash: the disk password screen's pictures. Run as
+# root, by install.sh and wayland-lazy-setup-splash.service.
+#
+#   wayland-lazy-setup-splash theme   the plymouth theme's own: the words, the
+#                                     clock's digits, and a wallpaper to fall
+#                                     back on. They end up in the initramfs,
+#                                     so run mkinitcpio -P after
+#   wayland-lazy-setup-splash next    the next boot's wallpaper: the one
+#                                     chosen with `wallpaper IMAGE`, else a
+#                                     random one, not the last one again
+#
+# The disk is still locked when the screen shows, so the wallpaper has to
+# wait on the boot partition: a small tar next to the kernel image (see
+# initcpio-hook, which unpacks it). Rebuilding the image isn't needed.
+#
+# The wallpapers, blurred, come from ~/.local/bin/cache-wallpapers' cache. It
+# belongs to the desktop's user, so ImageMagick reads it as "greeter" here.
+
+set -eu
+umask 022
+
+share=/usr/local/share/wayland-lazy-setup/splash          # panel.svg
+walls=/usr/local/share/backgrounds/wayland-lazy-setup
+theme=${SPLASH_THEME:-/usr/share/plymouth/themes/wayland-lazy-setup} # override for testing
+fg=F8F8F2
+
+# words FILE WIDTH HEIGHT SIZE SPACING COLOUR OPACITY WEIGHT TEXT: TEXT,
+# centred, as a PNG with a soft shadow
+words() {
+	printf '<svg xmlns="http://www.w3.org/2000/svg" width="%s" height="%s">
+	<defs><filter id="s" x="-50%%" y="-100%%" width="200%%" height="300%%"><feGaussianBlur stdDeviation="%s"/></filter></defs>
+	<g font-family="GoMono Nerd Font" font-size="%s" font-weight="%s" letter-spacing="%s" text-anchor="middle">
+	<text x="%s" y="%s" fill="#000" fill-opacity="0.6" filter="url(#s)">%s</text>
+	<text x="%s" y="%s" fill="#%s" fill-opacity="%s">%s</text></g></svg>' \
+		"$2" "$3" "$(($4 > 40 ? 5 : 2))" "$4" "$8" "$5" \
+		"$(($2 / 2))" "$(($3 / 2 + $4 * 32 / 100 + 1))" "$9" \
+		"$(($2 / 2))" "$(($3 / 2 + $4 * 32 / 100))" "$6" "$7" "$9" |
+		rsvg-convert -o "$1"
+}
+
+# shade HEX PERCENT: as in ~/.local/bin/lock
+shade() {
+	magick "xc:#$1" -modulate "$2,$2" -depth 8 -format '#%[hex:u.p{0,0}]' info:
+}
+
+# picture DIR NAME: background.png, panel.png and wallpaper in DIR, for the
+# cached wallpaper NAME (none: plain)
+picture() {
+	bg=272822
+	if [ -n "$2" ] && read -r bg <"$walls/colors/$2" &&
+		magick "jpeg:$walls/blurred/$2.jpg[0]" -strip -depth 8 "png24:$1/background.png"; then
+		:
+	else
+		bg=272822
+		magick -size 96x54 "xc:#$bg" "png24:$1/background.png"
+	fi
+	case $bg in *[!0-9a-fA-F]* | "") bg=272822 ;; esac
+	sed -e "s/@bg@/#$bg/g" -e "s/@fg@/#$fg/g" \
+		-e "s/@top@/$(shade "$bg" 230)/g" -e "s/@low@/$(shade "$bg" 70)/g" \
+		"$share/panel.svg" | rsvg-convert -o "$1/panel.png"
+	printf '%s\n' "$2" >"$1/wallpaper"
+}
+
+# pick: the chosen wallpaper, if it's in the cache, else a random one
+pick() {
+	last=
+	[ -r /run/wayland-lazy-setup/wallpaper ] && read -r last </run/wayland-lazy-setup/wallpaper
+	chosen=
+	[ -f "$walls/state/chosen" ] && read -r chosen <"$walls/state/chosen"
+	case $chosen in */* | .*) chosen= ;; esac
+	if [ -n "$chosen" ] && [ -s "$walls/blurred/$chosen.jpg" ] && [ -s "$walls/colors/$chosen" ]; then
+		printf '%s\n' "$chosen"
+		return
+	fi
+	find "$walls" -maxdepth 1 -type f ! -name '.*' -printf '%f\n' 2>/dev/null |
+		while IFS= read -r f; do
+			[ -s "$walls/blurred/$f.jpg" ] && [ -s "$walls/colors/$f" ] && printf '%s\n' "$f"
+		done |
+		awk -v last="$last" '$0 != last { print; n++ } $0 == last { seen = 1 } END { if (!n && seen) print last }' |
+		shuf -n 1
+}
+
+# render DIR WHAT: what runs as "greeter"
+if [ "${1-}" = render ]; then
+	picture "$2" "$(pick)"
+	if [ "$3" = theme ]; then
+		for i in 0 1 2 3 4 5 6 7 8 9; do
+			words "$2/digit-$i.png" 92 130 88 0 "$fg" 1 bold "$i"
+		done
+		words "$2/digit-colon.png" 92 130 88 0 "$fg" 1 bold :
+		words "$2/locked.png" 160 40 13 3 "$fg" 0.75 normal Locked
+		words "$2/password.png" 240 36 13 0 "$fg" 0.5 normal Password
+		words "$2/unlocking.png" 240 36 13 0 "$fg" 0.5 normal Unlocking…
+		words "$2/wrong.png" 240 36 13 0 F92672 1 bold 'Wrong password'
+		words "$2/caps.png" 240 36 13 0 E6DB74 1 normal 'Caps Lock is on'
+		printf '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><circle cx="5" cy="5" r="3.5" fill="#%s"/></svg>' "$fg" |
+			rsvg-convert -o "$2/bullet.png"
+	fi
+	exit
+fi
+
+case ${1-} in
+theme | next) ;;
+*)
+	sed -n '2,19s/^# \{0,1\}//p' "$0"
+	exit 1
+	;;
+esac
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+chmod 755 "$tmp"
+mkdir "$tmp/out"
+if [ "$(id -u)" = 0 ]; then
+	chown greeter: "$tmp/out"
+	HOME=$tmp/out XDG_CACHE_HOME=$tmp/out/.cache setpriv --reuid=greeter --regid=greeter --clear-groups \
+		"$0" render "$tmp/out" "$1"
+else
+	"$0" render "$tmp/out" "$1"
+fi
+
+if [ "$1" = theme ]; then
+	mkdir -p "$theme"
+	install -m 644 "$tmp"/out/*.png "$tmp/out/wallpaper" "$theme/"
+	exit
+fi
+
+# next to every kernel image install.sh set up for it (UKIS, in splash.conf);
+# moved into place, so it's never half there
+UKIS=
+[ -r "${SPLASH_CONF:-/etc/wayland-lazy-setup/splash.conf}" ] && . "${SPLASH_CONF:-/etc/wayland-lazy-setup/splash.conf}"
+tar -C "$tmp/out" --owner=0 --group=0 -cf "$tmp/cred" background.png panel.png wallpaper
+for uki in $UKIS; do
+	[ -f "$uki" ] || continue
+	mkdir -p "$uki.extra.d"
+	cp "$tmp/cred" "$uki.extra.d/wayland-lazy-setup.new"
+	sync -f "$uki.extra.d/wayland-lazy-setup.new"
+	mv -f "$uki.extra.d/wayland-lazy-setup.new" "$uki.extra.d/wayland-lazy-setup.cred"
+done

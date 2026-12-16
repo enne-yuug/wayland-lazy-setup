@@ -6,6 +6,22 @@
 # xdg-desktop-portal-wlr can find dwl (screen sharing in Firefox).
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
 
+# At boot dwl starts by itself, locked, with nothing on the screen
+# (dwl-session): the lock screen is the login screen, so it goes up before
+# anything else, over the wallpaper the disk password screen showed. If it
+# can't run, swaylock asks for the password instead. USB sticks only mount
+# themselves (udiskie, below) once someone has unlocked it.
+shown=
+if [ -n "${DWL_START_LOCKED-}" ]; then
+	wallpaper --pick
+	shown=--shown
+	unset DWL_START_LOCKED
+	{
+		lock --wait || swaylock -c 000000
+		exec udiskie
+	} &
+fi
+
 # Lock before sleeping, like the Mac: closing the lid suspends (systemd-
 # logind's default), and swayidle holds the sleep back until `lock` has
 # locked the screen (-w), so the programs wait behind the lock and a
@@ -19,7 +35,7 @@ mako &
 
 # USB sticks and SD cards mount themselves when plugged in, with a
 # notification (~/.config/udiskie); eject them in Thunar's sidebar.
-udiskie &
+[ -n "$shown" ] || udiskie &
 
 # Helpers for the settings tools (~/.local/bin/settings): blueman-applet
 # answers Bluetooth pairing requests (PIN prompts) for blueman-manager
@@ -36,4 +52,4 @@ polkit=/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
 # edges. `wallpaper IMAGE` switches it. With no image, dwl's
 # root colour shows instead: the same dark tone as the nvim panels
 # (colorscheme.lua panel_bg).
-exec wallpaper
+exec wallpaper $shown

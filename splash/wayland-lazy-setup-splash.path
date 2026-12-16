@@ -1,0 +1,10 @@
+# /etc/systemd/system, from wayland-lazy-setup (splash/): and again when one
+# is chosen with `wallpaper IMAGE` (or the choice is undone)
+[Unit]
+Description=Watch for a chosen wallpaper
+
+[Path]
+PathChanged=/usr/local/share/backgrounds/wayland-lazy-setup/state/chosen
+
+[Install]
+WantedBy=paths.target

@@ -1,0 +1,10 @@
+# /etc/systemd/system, from wayland-lazy-setup (splash/): once per boot, out
+# of the way of logging in
+[Unit]
+Description=Pick the wallpaper for the next boot's disk password screen
+
+[Timer]
+OnBootSec=45s
+
+[Install]
+WantedBy=timers.target

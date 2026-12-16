@@ -1,0 +1,12 @@
+# /etc/systemd/system, from wayland-lazy-setup (splash/)
+[Unit]
+Description=Pick the wallpaper for the next boot's disk password screen
+ConditionPathExists=/etc/wayland-lazy-setup/splash.conf
+RequiresMountsFor=/boot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/wayland-lazy-setup-splash next
+Nice=19
+IOSchedulingClass=idle
+PrivateNetwork=yes

@@ -667,7 +667,10 @@ enable_network() {
 	as_root systemctl enable --now "$unit"
 }
 
-# setup_greeter: the login screen on tty1, in place of tty1's login prompt,
+# setup_greeter: the login screen on tty1, in place of tty1's login prompt.
+# At boot greetd skips it: it starts the target user's desktop, locked, and the
+# lock screen is the login screen (greeter/greetd.toml). The login screen
+# comes up after logging out. It's
 # made to look like the lock screen: greetd runs nwg-hello in labwc
 # (greeter/: wayland-lazy-setup-greeter, its layout, style and configs) over
 # a random wallpaper, which the desktop then keeps (~/.local/bin/wallpaper).
@@ -679,7 +682,7 @@ enable_network() {
 # (image/build.sh). A machine set up with ly before moves from it to greetd;
 # the ly package stays installed, unused.
 setup_greeter() {
-	local mode rel dst src unit
+	local mode rel dst src unit tmp
 	if ((LIVE)); then
 		info "greeter: none in a live image (tty1 autologin)"
 		return
@@ -689,13 +692,20 @@ setup_greeter() {
 		return
 	fi
 	info "greeter: greetd + nwg-hello on tty1"
+	# greetd.toml: who it logs in at boot
+	tmp=$(mktemp)
+	sed "s/@user@/$TARGET_USER/" "$REPO/greeter/greetd.toml" >"$tmp"
+	if ! cmp -s "$tmp" "$ROOT/etc/greetd/config.toml"; then
+		info "  /etc/greetd/config.toml (at boot: $TARGET_USER, at the lock screen)"
+		as_root install -D -m 644 "$tmp" "$ROOT/etc/greetd/config.toml"
+	fi
+	rm -f "$tmp"
 	while read -r mode rel dst; do
 		src=$REPO/greeter/$rel
 		cmp -s "$src" "$ROOT$dst" && continue
 		info "  $dst"
 		as_root install -D -m "$mode" "$src" "$ROOT$dst"
 	done <<'EOF'
-644 greetd.toml                /etc/greetd/config.toml
 755 wayland-lazy-setup-greeter /usr/local/bin/wayland-lazy-setup-greeter
 644 nwg-hello.json             /etc/nwg-hello/nwg-hello.json
 644 layout.ui                  /etc/nwg-hello/wayland-lazy-setup.ui
@@ -857,6 +867,144 @@ skip_boot_menu() {
 	as_root sh -c 'touch "$1" && sed -i "/^[[:space:]]*timeout[[:space:]]/d" "$1" && echo "timeout 0" >>"$1"' sh "$conf"
 }
 
+# setup_splash: the disk password screen (splash/): plymouth, with a theme
+# that looks like the lock screen, asks for the LUKS password instead of the
+# text console. Only where archinstall set up LUKS with mkinitcpio's busybox
+# "encrypt" hook and a unified kernel image; anything else is left alone.
+#
+# This changes how the machine boots, so the way it booted before stays as a
+# second entry in systemd-boot's menu (hold Space while it starts): the
+# preset's "fallback" image, built without plymouth, which asks on the text
+# console. If building fails, the old image and settings are put back.
+setup_splash() {
+	local conf=/etc/mkinitcpio.conf cmdline=/etc/kernel/cmdline
+	local theme=/usr/share/plymouth/themes/wayland-lazy-setup
+	local skip="-S plymouth,wayland-lazy-setup-splash"
+	local mode rel dst src preset uki fb esp loader keep unit word changed=0 ukis=
+	local -a presets=()
+	if ((LIVE)) || [[ -n $ROOT ]]; then
+		info "disk password screen: only on an installed, running system"
+		return 0
+	fi
+	if ! grep -Eq '^HOOKS=.*[( ]encrypt[ )]' "$conf" 2>/dev/null; then
+		info "disk password screen: no encrypt hook in $conf, left alone"
+		return 0
+	fi
+	for preset in /etc/mkinitcpio.d/*.preset; do
+		uki=$(sed -n 's/^default_uki="\(.*\)"$/\1/p' "$preset")
+		[[ -n $uki ]] || continue
+		presets+=("$preset")
+		ukis="$ukis $uki"
+	done
+	if ((${#presets[@]} == 0)) || [[ ! -s $cmdline ]]; then
+		info "disk password screen: the kernel isn't a unified image here, left alone"
+		return 0
+	fi
+	if ! command -v plymouth >/dev/null && ((!DRY_RUN)); then
+		warn "plymouth isn't installed (disk-packages.txt), so the disk password screen stays text"
+		return 0
+	fi
+	esp=$(bootctl --print-esp-path 2>/dev/null) || esp=
+	loader=$esp/loader/loader.conf
+	if [[ -z $esp ]] || ! sudo_q test -f "$loader"; then
+		info "disk password screen: not systemd-boot, left alone"
+		return 0
+	fi
+	info "disk password screen: plymouth, like the lock screen"
+
+	while read -r mode rel dst; do
+		src=$REPO/splash/$rel
+		[[ $rel != panel.svg ]] || src=$REPO/home/.config/hyprlock/panel.svg
+		cmp -s "$src" "$dst" && continue
+		info "  $dst"
+		as_root install -D -m "$mode" "$src" "$dst"
+		changed=1
+	done <<EOF
+644 wayland-lazy-setup.plymouth      $theme/wayland-lazy-setup.plymouth
+644 wayland-lazy-setup.script        $theme/wayland-lazy-setup.script
+644 panel.svg                        /usr/local/share/wayland-lazy-setup/splash/panel.svg
+755 wayland-lazy-setup-splash        /usr/local/bin/wayland-lazy-setup-splash
+644 plymouthd.conf                   /etc/plymouth/plymouthd.conf
+644 initcpio-install                 /etc/initcpio/install/wayland-lazy-setup-splash
+644 initcpio-hook                    /etc/initcpio/hooks/wayland-lazy-setup-splash
+644 plymouth-quit.conf               /etc/systemd/system/plymouth-quit.service.d/wayland-lazy-setup.conf
+644 wayland-lazy-setup-splash.service  /etc/systemd/system/wayland-lazy-setup-splash.service
+644 wayland-lazy-setup-splash.timer    /etc/systemd/system/wayland-lazy-setup-splash.timer
+644 wayland-lazy-setup-splash.path     /etc/systemd/system/wayland-lazy-setup-splash.path
+EOF
+	if ((changed)) || [[ ! -s $theme/wallpaper ]]; then
+		as_root /usr/local/bin/wayland-lazy-setup-splash theme
+		changed=1
+	fi
+	as_root install -d -m 755 /etc/wayland-lazy-setup
+	if [[ $(cat /etc/wayland-lazy-setup/splash.conf 2>/dev/null) != "UKIS=\"${ukis# }\"" ]]; then
+		as_root sh -c 'printf "UKIS=\"%s\"\n" "$1" >/etc/wayland-lazy-setup/splash.conf' sh "${ukis# }"
+	fi
+
+	# the old way to boot, as a menu entry of its own: today's image, until
+	# mkinitcpio builds a fresh one with every kernel. The menu's default is
+	# named first, or systemd-boot might pick the new entry
+	word=$(basename "${ukis##* }")
+	if ! sudo_q grep -Eq '^[[:space:]]*default[[:space:]]' "$loader"; then
+		info "  $loader: default $word"
+		as_root sh -c 'printf "default %s\n" "$2" >>"$1"' sh "$loader" "$word"
+	fi
+	for preset in "${presets[@]}"; do
+		uki=$(sed -n 's/^default_uki="\(.*\)"$/\1/p' "$preset")
+		fb=${uki%.efi}-fallback.efi
+		if ! grep -qxF "fallback_options=\"$skip\"" "$preset"; then
+			info "  $preset: fallback image, with the text password prompt"
+			sudo_q test -f "$fb" || as_root cp "$uki" "$fb"
+			as_root sed -i -e "/^#\?fallback_uki=/d" -e "/^#\?fallback_options=/d" \
+				-e "s/^PRESETS=.*/PRESETS=('default' 'fallback')/" "$preset"
+			as_root sh -c 'printf "fallback_uki=\"%s\"\nfallback_options=\"%s\"\n" "$2" "$3" >>"$1"' sh "$preset" "$fb" "$skip"
+			changed=1
+		fi
+	done
+
+	keep=/var/lib/wayland-lazy-setup/boot-before
+	as_root install -d -m 700 "$keep"
+	as_root cp "$conf" "$keep/mkinitcpio.conf"
+	as_root cp "$cmdline" "$keep/cmdline"
+	for word in quiet splash; do
+		grep -Eq "(^| )$word( |\$)" "$cmdline" && continue
+		info "  $cmdline: $word"
+		as_root sed -i "1s/[[:space:]]*\$/ $word/" "$cmdline"
+		changed=1
+	done
+	if ! grep -Eq '^HOOKS=.*wayland-lazy-setup-splash plymouth ' "$conf"; then
+		info "  $conf: the plymouth hook"
+		as_root sed -i -e '/^HOOKS=/{s/ wayland-lazy-setup-splash//;s/ plymouth\([ )]\)/\1/;s/ \(block\|encrypt\)\([ )]\)/ wayland-lazy-setup-splash plymouth \1\2/}' "$conf"
+		changed=1
+	fi
+
+	if ((changed)); then
+		info "  building the boot images (mkinitcpio -P)"
+		for uki in $ukis; do
+			as_root cp "$uki" "$keep/"
+		done
+		if ! as_root mkinitcpio -P; then
+			warn "mkinitcpio failed: putting the old boot image and settings back"
+			as_root cp "$keep/mkinitcpio.conf" "$conf"
+			as_root cp "$keep/cmdline" "$cmdline"
+			for uki in $ukis; do
+				as_root cp "$keep/$(basename "$uki")" "$uki"
+			done
+			return 0
+		fi
+	fi
+
+	# the splash is for starting up only: shutting down stays as it was
+	as_root systemctl mask --quiet plymouth-poweroff.service plymouth-reboot.service \
+		plymouth-halt.service plymouth-kexec.service
+	as_root systemctl daemon-reload
+	for unit in wayland-lazy-setup-splash.timer wayland-lazy-setup-splash.path; do
+		systemctl is-enabled --quiet "$unit" 2>/dev/null || as_root systemctl enable --quiet "$unit"
+	done
+	as_root systemctl start wayland-lazy-setup-splash.service ||
+		warn "couldn't prepare the next boot's wallpaper; the built-in one will show"
+}
+
 configure() {
 	step "Config"
 	place_home
@@ -869,6 +1017,7 @@ configure() {
 	enable_settings_services
 	setup_sudo_fingerprint
 	skip_boot_menu
+	setup_splash
 }
 
 # ---------------------------------------------------------------- user tools
@@ -927,7 +1076,7 @@ main() {
 
 	step "Done"
 	if [[ -z $ROOT ]]; then
-		info "Reboot, then log in at the login screen (it starts dwl)."
+		info "Reboot: the lock screen comes up (after the disk password screen, if the disk is encrypted)."
 		info "Super+Return terminal, Super+Space rofi, Super+B Firefox, Super+E files,"
 		info "Super+Shift+Q leaves dwl."
 		# a reader with no finger enrolled yet (no reader: fprintd-list fails)
