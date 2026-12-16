@@ -2,7 +2,7 @@
 Type=Application
 Name=Wallpaper art
 GenericName=Painting and artist lookup
-Comment=Look up the artist and title of the wallpapers
+Comment=Look up the wallpapers' artists and titles, and switch wallpaper
 Icon=preferences-desktop-wallpaper
 Exec=artwork
 Terminal=false

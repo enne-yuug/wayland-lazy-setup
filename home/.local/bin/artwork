@@ -1,14 +1,17 @@
 #!/bin/sh
-# artwork: "Wallpaper art" in rofi: look up the wallpapers' paintings. The
-# one on screen is named at the top and green in the list; type an artist,
-# a title or a year to search. Enter copies "Title – Artist, year".
+# artwork: "Wallpaper art" in rofi: look up the wallpapers' paintings and
+# switch between them. The one on screen is named at the top and green in the
+# list; type an artist, a title or a year to search. Enter makes it the
+# wallpaper, the desktop's colours with it, and keeps it at every login
+# (`wallpaper IMAGE`; `wallpaper --random` goes back to random ones). Alt+C
+# copies "Title – Artist, year" instead.
 #
 # The list is credits.tsv in the wallpaper folder (~/wallpapers, from the
 # repo's wallpapers/): file, title, artist, year, separated by tabs; add a
-# line there for a new wallpaper. The list's pictures are 160px squares
-# cut from the middle of each wallpaper, made here the first time they're
-# needed (and again when a wallpaper changes), in
-# ~/.local/share/wallpaper-art/thumbs.
+# line there for a new wallpaper. Lines whose file isn't there are left out.
+# The list's pictures are 160px squares cut from the middle of each wallpaper,
+# made here the first time they're needed (and again when a wallpaper
+# changes), in ~/.local/share/wallpaper-art/thumbs.
 
 dir=${XDG_DATA_HOME:-$HOME/.local/share}/wallpaper-art
 walls=${WALLPAPER_DIR:-$HOME/wallpapers}
@@ -18,7 +21,10 @@ now=$(basename "${shown:-none}")
 
 [ -r "$list" ] || { rofi -e "artwork: no list at $list"; exit 1; }
 
-rows=$(grep -v '^#' "$list" | LC_ALL=C.UTF-8 sort -t "$(printf '\t')" -k3,3 -k4,4)
+rows=$(grep -v '^#' "$list" |
+	while IFS= read -r line; do
+		[ -r "$walls/${line%%"$(printf '\t')"*}" ] && printf '%s\n' "$line"
+	done | LC_ALL=C.UTF-8 sort -t "$(printf '\t')" -k3,3 -k4,4)
 n=$(printf '%s\n' "$rows" | awk -F '\t' -v f="$now" '$1 == f { print NR - 1; exit }')
 label=$(printf '%s\n' "$rows" | awk -F '\t' -v f="$now" '$1 == f { print $2 " – " $3 ", " $4; exit }')
 [ -n "$label" ] || label="no details for $now"
@@ -30,7 +36,6 @@ mesg=$(printf 'On screen: %s' "$label" | sed 's/&/\&amp;/g; s/</\&lt;/g')
 # thumbnails: missing or older than their wallpaper
 mkdir -p "$dir/thumbs"
 printf '%s\n' "$rows" | cut -f1 | while IFS= read -r f; do
-	[ -r "$walls/$f" ] || continue
 	[ "$dir/thumbs/$f" -nt "$walls/$f" ] && continue
 	magick -define jpeg:size=640x640 "$walls/$f[0]" -thumbnail '160x160^' \
 		-gravity center -extent 160x160 -quality 85 "$dir/thumbs/.$f.tmp.jpg" &&
@@ -38,10 +43,23 @@ printf '%s\n' "$rows" | cut -f1 | while IFS= read -r f; do
 	rm -f "$dir/thumbs/.$f.tmp.jpg"
 done
 
+# the row's number, from 0; rofi exits with 10 for Alt+C
 row=$(printf '%s\n' "$rows" |
 	awk -F '\t' -v t="$dir/thumbs" '{ printf "%s – %s, %s\001icon\002%s/%s\n", $2, $3, $4, t, $1 }' |
 	tr '\001\002' '\000\037' |
-	rofi -dmenu -i -no-custom -show-icons -p "art" -mesg "$mesg" \
-		${n:+-a "$n" -selected-row "$n"} \
-		-theme-str 'window { width: 42%; height: 50%; } element-icon { size: 48px; }') || exit 0
-printf '%s' "$row" | wl-copy
+	rofi -dmenu -i -no-custom -format i -show-icons -p "art" -mesg "$mesg" \
+		-kb-custom-1 Alt+c ${n:+-a "$n" -selected-row "$n"} \
+		-theme-str 'window { width: 42%; height: 50%; } element-icon { size: 48px; }')
+key=$?
+[ -n "$row" ] || exit 0
+picked=$(printf '%s\n' "$rows" | sed -n "$((row + 1))p")
+
+case $key in
+0)
+	file=$(printf '%s\n' "$picked" | cut -f1)
+	err=$(wallpaper "$walls/$file" 2>&1) || rofi -e "artwork: couldn't switch to $file: $err"
+	;;
+10)
+	printf '%s\n' "$picked" | awk -F '\t' '{ printf "%s – %s, %s", $2, $3, $4 }' | wl-copy
+	;;
+esac
