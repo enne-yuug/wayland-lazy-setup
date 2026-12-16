@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wallpaper art
+GenericName=Painting and artist lookup
+Comment=Look up the artist and title of the wallpapers
+Icon=preferences-desktop-wallpaper
+Exec=artwork
+Terminal=false
+Categories=Utility;
+Keywords=artwork;art;artist;painting;painter;wallpaper;credits;

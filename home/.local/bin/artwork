@@ -1,0 +1,47 @@
+#!/bin/sh
+# artwork: "Wallpaper art" in rofi: look up the wallpapers' paintings. The
+# one on screen is named at the top and green in the list; type an artist,
+# a title or a year to search. Enter copies "Title – Artist, year".
+#
+# The list is credits.tsv in the wallpaper folder (~/wallpapers, from the
+# repo's wallpapers/): file, title, artist, year, separated by tabs; add a
+# line there for a new wallpaper. The list's pictures are 160px squares
+# cut from the middle of each wallpaper, made here the first time they're
+# needed (and again when a wallpaper changes), in
+# ~/.local/share/wallpaper-art/thumbs.
+
+dir=${XDG_DATA_HOME:-$HOME/.local/share}/wallpaper-art
+walls=${WALLPAPER_DIR:-$HOME/wallpapers}
+list=$walls/credits.tsv
+shown=$(readlink "${XDG_STATE_HOME:-$HOME/.local/state}/wayland-lazy-setup/shown")
+now=$(basename "${shown:-none}")
+
+[ -r "$list" ] || { rofi -e "artwork: no list at $list"; exit 1; }
+
+rows=$(grep -v '^#' "$list" | LC_ALL=C.UTF-8 sort -t "$(printf '\t')" -k3,3 -k4,4)
+n=$(printf '%s\n' "$rows" | awk -F '\t' -v f="$now" '$1 == f { print NR - 1; exit }')
+label=$(printf '%s\n' "$rows" | awk -F '\t' -v f="$now" '$1 == f { print $2 " – " $3 ", " $4; exit }')
+[ -n "$label" ] || label="no details for $now"
+# -mesg is Pango markup
+mesg=$(printf 'On screen: %s' "$label" | sed 's/&/\&amp;/g; s/</\&lt;/g')
+
+[ "${1-}" != --now ] || { printf '%s\n' "$label"; exit 0; }
+
+# thumbnails: missing or older than their wallpaper
+mkdir -p "$dir/thumbs"
+printf '%s\n' "$rows" | cut -f1 | while IFS= read -r f; do
+	[ -r "$walls/$f" ] || continue
+	[ "$dir/thumbs/$f" -nt "$walls/$f" ] && continue
+	magick -define jpeg:size=640x640 "$walls/$f[0]" -thumbnail '160x160^' \
+		-gravity center -extent 160x160 -quality 85 "$dir/thumbs/.$f.tmp.jpg" &&
+		mv "$dir/thumbs/.$f.tmp.jpg" "$dir/thumbs/$f"
+	rm -f "$dir/thumbs/.$f.tmp.jpg"
+done
+
+row=$(printf '%s\n' "$rows" |
+	awk -F '\t' -v t="$dir/thumbs" '{ printf "%s – %s, %s\001icon\002%s/%s\n", $2, $3, $4, t, $1 }' |
+	tr '\001\002' '\000\037' |
+	rofi -dmenu -i -no-custom -show-icons -p "art" -mesg "$mesg" \
+		${n:+-a "$n" -selected-row "$n"} \
+		-theme-str 'window { width: 42%; height: 50%; } element-icon { size: 48px; }') || exit 0
+printf '%s' "$row" | wl-copy

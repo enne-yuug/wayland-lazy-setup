@@ -1,0 +1,6 @@
+# AUR packages, installed with yay (which install.sh builds from the AUR first
+# if it's missing) as the user, after packages.txt. Not on the live image, and
+# not with --root: run ./install.sh on the installed system for these.
+# ./install.sh --no-aur skips them. One per line; '#' starts a comment.
+claude-code         # Claude Code, the CLI
+claude-desktop      # the Claude desktop app

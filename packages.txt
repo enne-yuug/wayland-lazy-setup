@@ -25,6 +25,8 @@ wl-clipboard        # wl-copy / wl-paste, nvim's clipboard
 grim                # screenshots (Print / Shift+Print)
 slurp
 wlr-randr           # monitor layout
+qt6-wayland         # Qt 6 apps on Wayland (there's no XWayland)
+usbutils            # lsusb
 xdg-desktop-portal
 xdg-desktop-portal-wlr  # screen sharing in Firefox
 firefox

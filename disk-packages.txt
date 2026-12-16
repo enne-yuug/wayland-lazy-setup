@@ -8,3 +8,14 @@
 greetd
 nwg-hello
 labwc
+
+# --- building the live ISO (image/build.sh): archiso, and pacstrap/arch-chroot
+#     for install.sh --root
+archiso
+arch-install-scripts
+
+# --- kept from the current install, to review later: ly was the login
+#     screen before greetd (install.sh leaves it disabled), swaylock the lock
+#     screen before gtklock. Neither is used any more.
+ly
+swaylock

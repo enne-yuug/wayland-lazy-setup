@@ -1,0 +1,17 @@
+# wayland-lazy-setup: the built-in screen's calibration curves, loaded onto it
+# whenever dwl is running (display-gamma, built from src/display-gamma). Only
+# on a machine with a profile for its panel: install.sh links
+# ~/.local/share/icc/display.icc when the panel has one in machines/
+# (setup_panel_profile); without it this never starts. Enabled for every user
+# (systemctl --global) by install.sh.
+[Unit]
+Description=Calibration curves for the built-in display
+ConditionPathExists=%h/.local/share/icc/display.icc
+
+[Service]
+ExecStart=/usr/local/bin/display-gamma %h/.local/share/icc/display.icc eDP-1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

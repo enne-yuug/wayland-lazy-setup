@@ -5,3 +5,7 @@
 # GTK writes its bookmarks (Thunar's sidebar, file choosers) into
 # ~/.config/gtk-3.0, which is a link to home/.config/gtk-3.0 here
 /home/.config/gtk-3.0/bookmarks
+
+# display-gamma build output (src/display-gamma/Makefile)
+/src/display-gamma/display-gamma
+/src/display-gamma/gamma-protocol.[ch]

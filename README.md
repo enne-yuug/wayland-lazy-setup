@@ -18,6 +18,22 @@ cd ~/proj/wayland-lazy-setup
 ./install.sh            # shows what it will do, then asks; sudo for system steps
 ```
 
+### Reinstalling a laptop
+
+1. Boot the Arch ISO and run `archinstall`. Under **Disk encryption**, set the
+   type to LUKS, set the password, **and select the root partition**. On the
+   summary screen before it starts, check that encryption is listed for root.
+   Give it a user in `wheel`, NetworkManager, and systemd-boot.
+2. After the first boot (log in on the console), connect to the network
+   (`nmtui`), then:
+   ```sh
+   sudo pacman -S --needed git
+   git clone <this repo> ~/proj/wayland-lazy-setup
+   ~/proj/wayland-lazy-setup/install.sh
+   ```
+3. Reboot. Check that the boot asks for the disk password: `lsblk -f` should
+   show `crypto_LUKS` under the root partition.
+
 Then reboot. The login screen comes up on tty1, looking like the lock
 screen; type your password and press Enter. It starts the **dwl** session:
 `~/.local/bin/dwl-session` → `dwl -s dwl-startup`, with `dwl-status`
@@ -27,9 +43,10 @@ The script is safe to re-run. Every step checks first and skips what's done:
 
 | Step | What it does |
 |---|---|
-| packages | `pacman -Syu --needed` from `packages.txt` + `build-packages.txt`; then `pinned-packages.txt` held back at its versions (from the Arch Linux Archive, and `IgnorePkg` in `/etc/pacman.conf`): libinput 1.32.0-2, as 1.33.0 crashes the session (see `CLAUDE.md`) |
-| build | dwl from the pinned upstream commit in `src/<name>/PIN`, with `src/<name>/patches/*.diff` (in order) and, for dwl, `src/dwl/config.h`, installed to `/usr/local`. It rebuilds only when PIN, patches or config.h change. powerlevel10k (AUR-only) is installed from a pinned commit to `/usr/local/share/zsh-theme-powerlevel10k`. |
-| config | Symlinks `home/` into your home: each file at the top level, each entry of `.config/`, each file of `.local/bin/`. Anything already there is moved aside as `*.bak-<date>`, except broken symlinks (say into the repo's old location, after it was moved), which are just removed. Copies the default wallpapers (`wallpapers/`) into `~/wallpapers` if it has no images. Then installs `system/` into `/`, sets up the login screen (`greeter/`, below), makes zsh your login shell, and enables NetworkManager, unless something else (systemd-networkd, iwd, …) already runs the network. Where systemd-boot is the boot loader it sets `timeout 0` in its `loader.conf`, so the machine boots straight into the default entry with no menu (hold Space while it starts to get the menu). |
+| packages | `pacman -Syu --needed` from `packages.txt` + `build-packages.txt` + `disk-packages.txt` (the login screen, the ISO-building tools and a couple of old ones, not on the live ISO); then `pinned-packages.txt` held back at its versions (from the Arch Linux Archive, and `IgnorePkg` in `/etc/pacman.conf`): libinput 1.32.0-2, as 1.33.0 crashes the session (see `CLAUDE.md`) |
+| aur | `aur-packages.txt` (claude-code, claude-desktop) through `yay`, as you. If yay isn't installed, it's built from the AUR first. Not with `--live` or `--root`: run `./install.sh` on the installed system for these. |
+| build | dwl from the pinned upstream commit in `src/<name>/PIN`, with `src/<name>/patches/*.diff` (in order) and, for dwl, `src/dwl/config.h`, installed to `/usr/local`. It rebuilds only when PIN, patches or config.h change. `display-gamma` (`src/display-gamma`, ours) into `/usr/local/bin`. powerlevel10k (AUR-only) is installed from a pinned commit to `/usr/local/share/zsh-theme-powerlevel10k`. |
+| config | Symlinks `home/` into your home: each file at the top level, each entry of `.config/`, each file of `.local/bin/` and `.local/share/applications/`. Anything already there is moved aside as `*.bak-<date>`, except broken symlinks (say into the repo's old location, after it was moved), which are just removed. Copies the default wallpapers (`wallpapers/`) into `~/wallpapers` if it has no images. Then installs `system/` into `/`, sets up the login screen (`greeter/`, below), sets up the screen's colour profile if its panel has one in `machines/` (below), makes zsh your login shell, and enables NetworkManager, unless something else (systemd-networkd, iwd, …) already runs the network. It also enables Bluetooth, ModemManager, the weekly SSD TRIM (`fstrim.timer`) and network time (`systemd-timesyncd`). Where systemd-boot is the boot loader it sets `timeout 0` in its `loader.conf`, so the machine boots straight into the default entry with no menu (hold Space while it starts to get the menu). |
 | user-tools | nvim plugins (at the `lazy-lock.json` commits), treesitter parsers, Mason LSPs/tools and blink.cmp's matcher, via `scripts/nvim-bootstrap.lua`; `jupytext` (uv tool); gitstatusd for the prompt. |
 
 Because the configs are symlinked, editing `~/.config/nvim` or `~/.zshrc` edits
@@ -44,7 +61,7 @@ this repo.
     --user NAME    whose home to set up (default: you)
     --copy         copy configs instead of symlinking
     --live         for the live ISO: leave out disk-packages.txt and the login screen
-    --no-packages / --no-build / --no-config / --no-user-tools
+    --no-packages / --no-aur / --no-build / --no-config / --no-user-tools
                    skip a step
 ```
 
@@ -122,7 +139,7 @@ and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
 | zsh + zplug | zsh + pacman plugins | The same `.zshrc`: powerlevel10k with your `.p10k.zsh`, autosuggestions, syntax highlighting, vi mode with `jk`, cursor shapes. |
 | `~/.config/nvim` | `home/.config/nvim` | Copied verbatim, plus two Linux-only tweaks (below). Plugins are pinned by `lazy-lock.json`; the Python REPL stack and LSPs are pre-installed. |
 | keyboard layout | the machine's own, via `~/.local/bin/dwl-session` | dwl takes the X11 layout set with `localectl set-x11-keymap` (`/etc/vconsole.conf`), `gb` if none is set. Left Alt and the Windows key are swapped (see Keys). |
-| desktop picture | `swaybg` via `~/.local/bin/wallpaper` | My wallpapers from the laptop's `~/walls`, in `wallpapers/`, copied to `~/wallpapers` (scaled down to fit 3840×2400, JPEG quality 90). At each login, the one the login screen showed (a random one) until you pick one (see Wallpaper below), scaled to fill each monitor. It shows on empty workspaces and in the gaps, and blurred behind the bar and the terminal. To add more, drop images in `~/wallpapers`. |
+| desktop picture | `swaybg` via `~/.local/bin/wallpaper` | Paintings, all in the public domain (Kandinsky, Marc, Rousseau, Bosch, Munch, Matisse and others), in `wallpapers/` with `credits.tsv` (file, title, artist, year), copied to `~/wallpapers`. "Wallpaper art" in rofi (`~/.local/bin/artwork`) lists them with thumbnails, the one on screen first and green; Enter copies "Title – Artist, year". At each login, the one the login screen showed (a random one) until you pick one (see Wallpaper below), scaled to fill each monitor. It shows on empty workspaces and in the gaps, and blurred behind the bar and the terminal. To add more, drop images in `~/wallpapers`. |
 | login window | greetd + nwg-hello in labwc (`disk-packages.txt`; `greeter/`, put in place by `install.sh`) | Looks like the lock screen: the date and time, a raised disc with a person in it, your user name (a list when there's more than one user) and a password field, over a random wallpaper, blurred and darkened, in the bar's colour for that wallpaper. Sleep, Reboot and Power off along the bottom. Enter logs in to dwl, and the desktop keeps that wallpaper: `/usr/local/bin/wayland-lazy-setup-greeter` leaves a symlink to it in `/var/cache/wayland-lazy-setup-greeter/wallpaper`, which `wallpaper` uses at login unless you've chosen one with `wallpaper IMAGE`. Its images are your `~/wallpapers`, which the greeter can't read, so `~/.local/bin/cache-wallpapers` copies them to `/usr/local/share/backgrounds/wayland-lazy-setup` (yours, made by `install.sh`) with each one's blurred background and bar colour made ahead: nothing is blurred at boot, and the lock screen uses the same blurred files. It runs by itself whenever something in `~/wallpapers` changes (`cache-wallpapers.path`, a user unit in `/etc/systemd/user` that `install.sh` enables for everyone) and at each login, and only blurs images that are new or changed (another size or time); removed ones leave the cache. nwg-hello is GTK3 like gtklock, laid out (`layout.ui`) and styled (`style.css`) the same way; labwc is a small wlroots compositor with no key bindings here, so the login screen can't start anything else. Not on the live ISO, which logs in by itself. |
 | System Settings | `~/.local/bin/settings` | "Settings" in rofi, with a gear; typing wifi, bluetooth, sound and so on finds it too. A rofi menu of small separate tools instead of a desktop's settings app: Wi-Fi (`~/.local/bin/wifi`, a rofi picker on nmcli: networks by signal, lock on secured ones, asks for new passwords, turn Wi-Fi on/off), Bluetooth (blueman), Sound (pavucontrol), Network: wired, VPN, hidden and enterprise Wi-Fi (nm-connection-editor), Mobile network (nm-connection-editor's mobile broadband set-up). The rofi parts look like the launcher; the GTK tools are translucent with blur in the wallpaper's colours like the terminal. `dwl-startup` runs blueman-applet (Bluetooth pairing prompts) and a polkit agent (admin password prompts); `install.sh` enables Bluetooth and ModemManager. `settings wifi` (or bluetooth, sound, network, mobile) opens one directly. |
 | lock screen | gtklock via `~/.local/bin/lock`, laid out by `~/.config/gtklock` | Closing the lid locks the screen before the laptop sleeps (swayidle, started by `dwl-startup`), and so does Super+Ctrl+Q. Your programs keep running behind it; type your password to get back to them. It shows the date and time over the current wallpaper (blurred and darkened), a padlock in a raised disc with "Locked", and a password field, in the bar's colours. On the live ISO (no password) Enter unlocks. |
@@ -205,6 +222,16 @@ they get the same background (85% opaque, blurred behind like foot), with
 Monokai text and green selection. New windows get the new colours; open ones
 keep theirs until reopened (GTK doesn't reload CSS).
 
+## Colour profile (`machines/`)
+
+Laptop panels with a measured ICC profile get colour management: the
+wallpaper and the theme colours are converted to the profile
+(`~/.local/bin/wallpaper`), its calibration curves are loaded onto the screen
+(`display-gamma.service`, a user unit that runs `src/display-gamma`), and
+Firefox colour-manages pages with it. `install.sh` matches the panel by the
+model name in its EDID. Now there's one: the ThinkPad T14 Gen 1's BOE
+NV140FHM-N48 (see `machines/README.md`). On other machines nothing changes.
+
 ## Keeping it in sync
 
 - **nvim**: `home/.config/nvim` is a copy of the Mac's `~/.config/nvim` git repo. To pick up Mac changes, copy them over again, keeping the two tweaks above, or make the Mac config a submodule. After `:Lazy update` on the Mac, copy `lazy-lock.json` too. The next `./install.sh` restores the plugins on this machine to the new commits.
@@ -216,22 +243,28 @@ keep theirs until reopened (GTK doesn't reload CSS).
 ```
 install.sh                  the only entry point
 packages.txt                pacman packages for the desktop
-disk-packages.txt           the login screen: greetd, nwg-hello, labwc (not on the live ISO)
-build-packages.txt          what building dwl needs
+disk-packages.txt           installed systems only: the login screen (greetd, nwg-hello,
+                            labwc), archiso for image/build.sh, old leftovers
+aur-packages.txt            AUR packages, through yay (not on the live ISO)
+build-packages.txt          what building dwl and display-gamma needs
 pinned-packages.txt         packages held at an older version (libinput; why: CLAUDE.md)
 CLAUDE.md                   notes for Claude Code: why libinput is pinned, how to tell it is fixed
 src/dwl/                    PIN (upstream url, ref, commit), patches/*.diff, config.h
 src/powerlevel10k/PIN       prompt theme, pinned (AUR-only)
+src/display-gamma/          loads a panel profile's calibration curves (ours)
+machines/                   colour profiles for laptop panels, matched by EDID
 home/                       mirrors $HOME: .zprofile, .zshrc, .p10k.zsh,
                             .config/{foot,nvim,rofi,gtk-3.0,gtk-4.0,gtklock,mako,udiskie},
                             .local/bin/{dwl-session,dwl-status,dwl-startup,wallpaper,
-                            lock,settings,wifi,cache-wallpapers}
-wallpapers/                 the default wallpapers, copied to ~/wallpapers
+                            lock,settings,wifi,cache-wallpapers,artwork},
+                            .local/share/applications/wallpaper-art.desktop
+wallpapers/                 the default wallpapers and credits.tsv, copied to ~/wallpapers
 greeter/                    the login screen: greetd's config, the script it
                             runs (wayland-lazy-setup-greeter), nwg-hello's
                             config, layout and style, labwc's config, the cache
                             directory's tmpfiles.d entry (install.sh, not --live)
-system/                     mirrors /: mimeapps.list, cache-wallpapers.{path,service}
+system/                     mirrors /: mimeapps.list, cache-wallpapers.{path,service},
+                            display-gamma.service
                             (etc/systemd/user/),
                             the dwl session for the login screen
                             (wayland-sessions/),

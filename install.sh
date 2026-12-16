@@ -5,8 +5,10 @@
 # ./install.sh --help for usage. Steps, in order:
 #   packages    pacman: packages.txt (+ build-packages.txt where we compile,
 #               + disk-packages.txt unless --live)
+#   aur         yay, then aur-packages.txt (not --live or --root)
 #   build       dwl from pinned upstream + src/<name>/patches (+
-#               config.h); powerlevel10k (AUR-only) from a pinned commit
+#               config.h); display-gamma (src/display-gamma);
+#               powerlevel10k (AUR-only) from a pinned commit
 #   config      home/ into the user's home, wallpapers/ into ~/wallpapers
 #               (if it has no images), system/ into /, zsh as login
 #               shell, NetworkManager enabled, the login screen and no
@@ -32,6 +34,7 @@ YES=0
 DRY_RUN=0
 COPY=0
 DO_PACKAGES=1
+DO_AUR=1
 DO_BUILD=1
 DO_CONFIG=1
 DO_USER_TOOLS=1
@@ -173,7 +176,9 @@ Options:
   -n, --dry-run      print what would be done, change nothing
       --copy         copy configs instead of symlinking (always with --root)
       --no-packages  skip pacman (an image builder may install packages.txt itself)
-      --no-build     skip building dwl and installing powerlevel10k
+      --no-aur       skip the AUR packages (aur-packages.txt, through yay)
+      --no-build     skip building dwl and display-gamma and installing
+                     powerlevel10k
       --no-config    skip home/, system/, login shell, NetworkManager and the
                      login screen
       --no-user-tools  skip the per-user downloads (nvim plugins, parsers and
@@ -206,6 +211,7 @@ parse_args() {
 		-n | --dry-run) DRY_RUN=1 ;;
 		--copy) COPY=1 ;;
 		--no-packages) DO_PACKAGES=0 ;;
+		--no-aur) DO_AUR=0 ;;
 		--no-build) DO_BUILD=0 ;;
 		--no-config) DO_CONFIG=0 ;;
 		--no-user-tools) DO_USER_TOOLS=0 ;;
@@ -319,6 +325,35 @@ install_packages() {
 		# -c host cache, -G/-M keep the target's own keyring/mirrorlist
 		as_root pacstrap -c -G -M "$ROOT" --needed "${pkgs[@]}"
 	fi
+}
+
+# ---------------------------------------------------------------- AUR
+
+# install_aur: aur-packages.txt, through yay, as the user (makepkg won't run
+# as root). yay itself comes from the AUR first if it's missing (base-devel
+# and go, which it builds with, from pacman). Only on an installed system:
+# not in a live image, and not with --root, where the target has no network
+# of its own for makepkg; run ./install.sh on the booted system instead.
+install_aur() {
+	local -a pkgs=() noconfirm=()
+	local p dir=$TARGET_HOME/.cache/wayland-lazy-setup/yay # the user's: makepkg runs as them
+	while IFS= read -r p; do pkgs+=("$p"); done < <(read_list "$REPO/aur-packages.txt")
+	((${#pkgs[@]})) || return 0
+	step "AUR: ${pkgs[*]}"
+	if ((LIVE)) || [[ -n $ROOT ]]; then
+		info "skipped in a live image or with --root; run ./install.sh on the installed system"
+		return 0
+	fi
+	((YES)) && noconfirm=(--noconfirm)
+	if ! command -v yay >/dev/null; then
+		info "yay (from the AUR)"
+		as_root pacman -S --needed ${noconfirm[@]+"${noconfirm[@]}"} base-devel git go
+		as_user rm -rf "$dir"
+		as_user mkdir -p "$(dirname "$dir")"
+		as_user git clone --quiet https://aur.archlinux.org/yay.git "$dir"
+		as_user sh -c 'cd "$1" && makepkg -si --needed ${2:+--noconfirm}' sh "$dir" "${noconfirm[*]-}"
+	fi
+	as_user yay -S --needed ${noconfirm[@]+"${noconfirm[@]}"} "${pkgs[@]}"
 }
 
 # ---------------------------------------------------------------- pinned packages
@@ -452,12 +487,38 @@ install_p10k() {
 	fi
 }
 
+# build_display_gamma: src/display-gamma (our own, no upstream), which loads
+# a panel profile's calibration curves (display-gamma.service), into
+# /usr/local/bin. Built in a copy under $CACHE, so the repo stays clean.
+build_display_gamma() {
+	local src=$REPO/src/display-gamma dir=$CACHE/src/display-gamma
+	local stamp stampfile=$ROOT$STAMP_DIR/display-gamma.stamp
+	stamp=$(cat "$src"/* | sha256)
+	if [[ -x $ROOT$PREFIX/bin/display-gamma && -r $stampfile && $(cat "$stampfile") == "$stamp" ]]; then
+		info "display-gamma: up to date"
+		return
+	fi
+	info "display-gamma"
+	run rm -rf "$dir"
+	run mkdir -p "$dir"
+	run cp "$src"/* "$dir/"
+	run make -C "$dir" --no-print-directory -s
+	as_root make -C "$dir" --no-print-directory -s PREFIX="$PREFIX" DESTDIR="$ROOT" install
+	as_root mkdir -p "$ROOT$STAMP_DIR"
+	if ((DRY_RUN)); then
+		run tee "$stampfile"
+	else
+		printf '%s\n' "$stamp" | as_root tee "$stampfile" >/dev/null
+	fi
+}
+
 build_all() {
 	step "Build (cache: $CACHE)"
 	local name
 	for name in $SOURCES; do
 		build_src "$name"
 	done
+	build_display_gamma
 	install_p10k
 }
 
@@ -472,6 +533,8 @@ home_units() {
 		find . -mindepth 1 -maxdepth 1 -type f
 		[[ ! -d .config ]] || find .config -mindepth 1 -maxdepth 1
 		[[ ! -d .local/bin ]] || find .local/bin -mindepth 1 -maxdepth 1 -type f
+		[[ ! -d .local/share/applications ]] ||
+			find .local/share/applications -mindepth 1 -maxdepth 1 -type f
 	) | sed 's|^\./||' | LC_ALL=C sort
 }
 
@@ -673,12 +736,67 @@ EOF
 	info "  greetd takes over tty1 at the next boot"
 }
 
+# setup_panel_profile: colour management for a built-in panel that has a
+# measured profile in machines/ (see machines/README.md), matched by the
+# model name in its EDID. The profile goes to /usr/local/share/color/icc,
+# ~/.local/share/icc/display.icc links to it (~/.local/bin/wallpaper and
+# display-gamma.service read it), and Firefox gets it as a default pref.
+# display-gamma.service is enabled for every user either way: it doesn't
+# start without display.icc. Not for a live image, which may boot anywhere.
+setup_panel_profile() {
+	local dir model edid icm name dst link ff
+	as_root systemctl ${ROOT:+--root="$ROOT"} --global enable display-gamma.service
+	if ((LIVE)); then
+		info "panel profile: none in a live image"
+		return
+	fi
+	for dir in "$REPO"/machines/*/; do
+		[[ -r $dir/panel ]] || continue
+		model=$(head -n 1 "$dir/panel")
+		for edid in /sys/class/drm/*-eDP-*/edid; do
+			grep -a -q -F -- "$model" "$edid" 2>/dev/null || continue
+			icm=$(find "$dir" -maxdepth 1 -type f -iname '*.ic[cm]' -print -quit)
+			[[ -n $icm ]] || continue
+			name=$(basename "$icm")
+			dst=/usr/local/share/color/icc/$name
+			info "panel profile: $model ($(basename "$dir")) -> $dst"
+			cmp -s "$icm" "$ROOT$dst" || as_root install -D -m 644 "$icm" "$ROOT$dst"
+			link=$TARGET_HOME/.local/share/icc/display.icc
+			mkdir_home "$(dirname "$link")"
+			if [[ ! -L $link || $(readlink "$link") != "$dst" ]]; then
+				if [[ -e $link && ! -L $link ]]; then backup "$link"; fi
+				as_home ln -sfn "$dst" "$link"
+				chown_user "$link"
+			fi
+			ff=$ROOT/usr/lib/firefox/browser/defaults/preferences
+			if [[ -d $ff ]] || ((DRY_RUN)); then
+				info "  Firefox: colour-managed with it"
+				if ((DRY_RUN)); then
+					run tee "$ff/wayland-lazy-setup-icc.js"
+				else
+					printf '%s\n' \
+						'// wayland-lazy-setup (install.sh setup_panel_profile): colour-manage' \
+						"// everything with this panel's measured profile ($model)." \
+						'pref("gfx.color_management.mode", 1);' \
+						"pref(\"gfx.color_management.display_profile\", \"$dst\");" \
+						'pref("gfx.color_management.enablev4", false);' |
+						as_root tee "$ff/wayland-lazy-setup-icc.js" >/dev/null
+				fi
+			fi
+			return
+		done
+	done
+	info "panel profile: none for this machine's built-in screen (machines/)"
+}
+
 # enable_settings_services: what the settings tools (~/.local/bin/settings,
 # packages.txt) drive: Bluetooth (blueman) and mobile broadband
-# (ModemManager, for NetworkManager). In a live image too.
+# (ModemManager, for NetworkManager). In a live image too. Also the SSD's
+# weekly TRIM (fstrim.timer) and the clock kept in sync over the network
+# (systemd-timesyncd).
 enable_settings_services() {
 	local unit
-	for unit in bluetooth.service ModemManager.service; do
+	for unit in bluetooth.service ModemManager.service fstrim.timer systemd-timesyncd.service; do
 		if [[ ! -e $ROOT/usr/lib/systemd/system/$unit ]] && ((!DRY_RUN)); then
 			warn "$unit isn't installed (packages.txt), so it's left off"
 			continue
@@ -726,6 +844,7 @@ configure() {
 	set_shell
 	enable_network
 	setup_greeter
+	setup_panel_profile
 	enable_settings_services
 	skip_boot_menu
 }
@@ -770,12 +889,13 @@ main() {
 
 	step "wayland-lazy-setup"
 	info "target: ${ROOT:-this machine}, user: $TARGET_USER"
-	info "steps: $( ((DO_PACKAGES)) && printf 'packages ')$( ((DO_BUILD)) && printf 'build ')$( ((DO_CONFIG)) && printf 'config ')$( ((DO_USER_TOOLS)) && printf 'user-tools')"
+	info "steps: $( ((DO_PACKAGES)) && printf 'packages ')$( ((DO_PACKAGES && DO_AUR)) && printf 'aur ')$( ((DO_BUILD)) && printf 'build ')$( ((DO_CONFIG)) && printf 'config ')$( ((DO_USER_TOOLS)) && printf 'user-tools')"
 	((DRY_RUN)) && info "dry run: nothing will be changed"
 	confirm "Go ahead?" || die "cancelled"
 
 	((DO_PACKAGES)) && { install_packages; pin_packages; }
 	resolve_user # after packages: pacstrap may have just created the target
+	((DO_PACKAGES && DO_AUR)) && install_aur
 	((DO_BUILD)) && build_all
 	((DO_CONFIG)) && configure
 	((DO_USER_TOOLS)) && user_tools

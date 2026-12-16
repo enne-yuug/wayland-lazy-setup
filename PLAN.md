@@ -46,7 +46,9 @@ wayland-lazy-setup/
 ├── build-packages.txt  # what building dwl needs (host only in --root mode)
 ├── src/
 │   ├── dwl/            # PIN (url, ref, commit) + patches/*.diff + config.h
-│   └── powerlevel10k/  # PIN only (AUR-only theme, installed from git)
+│   ├── powerlevel10k/  # PIN only (AUR-only theme, installed from git)
+│   └── display-gamma/  # ours: a panel profile's calibration curves onto the screen
+├── machines/           # ICC profiles for laptop panels, matched by EDID (16 Dec 2026)
 ├── home/               # mirrors $HOME: .zprofile, .zshrc, .p10k.zsh, .config/{nvim,foot}, .local/bin
 ├── scripts/            # nvim-bootstrap.lua (copy from x11-lazy-setup)
 ├── image/build.sh      # live ISO: archiso releng + install.sh --root
@@ -210,6 +212,7 @@ The x11 session took one long conversation, mostly spent working things out. Eve
    - `zsh-theme-powerlevel10k` → pinned git checkout to `/usr/local/share/zsh-theme-powerlevel10k`, via `git archive`.
    - `jupytext` isn't in the repos → `uv tool install jupytext`.
    - gitstatusd → `$P10K/gitstatus/install` as the user.
+   - Apps only on the AUR (claude-code, claude-desktop) → `aur-packages.txt` through yay, which install.sh builds from the AUR when it's missing (16 Dec 2026). Installed systems only: not `--live`, not `--root`.
 3. **archiso:**
    - The profile overlay is copied with `--no-preserve=mode`, so executables lose +x. Pre-fill `work/x86_64/airootfs` with `install.sh --root` instead; mkarchiso builds into an existing work dir as it finds it.
    - Delete releng's overlay `etc/passwd`/`etc/shadow`, or they wipe the root's system users.
