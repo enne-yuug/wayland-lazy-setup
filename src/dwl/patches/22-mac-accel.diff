@@ -1,0 +1,147 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Wed, 16 Dec 2026 12:00:00 +0000
+Subject: [PATCH 22/22] mac-accel: macOS's trackpad pointer curve for listed
+ touchpads
+
+libinput's adaptive touchpad curve with a high speed moved small, slow
+movements too far and fast ones too little. A touchpad listed in
+config.h's mac_touchpads gets libinput's custom profile instead, with
+macOS's trackpad curve (IOHIDFamily's parametric acceleration at the
+default tracking speed, as sampled for omarchy PR 19647), resampled for
+the sensor's resolution and scaled to the screen's pixels. Scrolling
+keeps the adaptive profile's speed. Other devices are unchanged.
+config.h: mac_touchpads (needs the MacTouchpad type, so this patch adds
+it to dwl.c)
+---
+ config.def.h |  6 +++++
+ dwl.c        | 75 +++++++++++++++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 80 insertions(+), 1 deletion(-)
+
+diff --git a/config.def.h b/config.def.h
+index a4896b9..a776d86 100644
+--- a/config.def.h
++++ b/config.def.h
+@@ -123,6 +123,12 @@ static const double accel_speed = 0.0;
+ static const double accel_speed_touchpad = 0.0;
+ /* scroll distance per wheel notch or touchpad swipe: 1.0 is libinput's own */
+ static const double scroll_factor = 1.0;
++/* touchpads that get macOS's pointer curve instead (22-mac-accel.diff):
++ * libinput's name, units per mm (EVIOCGABS resolution), screen pixels per
++ * macOS point (0.2 mm / the screen's mm per pixel) */
++static const MacTouchpad mac_touchpads[] = {
++	{ "Synaptics TM3471-020", 12, 1.24 }, /* ThinkPad T14 Gen 1, 309 mm 1080p panel */
++};
+ 
+ /* You can choose between:
+ LIBINPUT_CONFIG_TAP_MAP_LRM -- 1/2/3 finger tap maps to left/right/middle
+diff --git a/dwl.c b/dwl.c
+index 10edc20..c64f4d7 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -307,6 +307,16 @@ typedef struct {
+ 	int monitor;
+ } Rule;
+ 
++/* a touchpad that gets macOS's pointer curve (macaccel, config.h
++ * mac_touchpads): its name as libinput gives it, its resolution in units
++ * per mm (libinput doesn't say, so it's here), and how many screen pixels
++ * a macOS point is (about 0.2 mm) */
++typedef struct {
++	const char *name;
++	double units_per_mm;
++	double px_per_point;
++} MacTouchpad;
++
+ typedef struct {
+ 	struct wlr_scene_tree *scene;
+ 
+@@ -362,6 +372,7 @@ static void createlocksurface(struct wl_listener *listener, void *data);
+ static void createmon(struct wl_listener *listener, void *data);
+ static void createnotify(struct wl_listener *listener, void *data);
+ static void createpointer(struct wlr_pointer *pointer);
++static int macaccel(struct libinput_device *device);
+ static void createpointerconstraint(struct wl_listener *listener, void *data);
+ static void createpopup(struct wl_listener *listener, void *data);
+ static void cursorconstrain(struct wlr_pointer_constraint_v1 *constraint);
+@@ -1935,7 +1946,8 @@ createpointer(struct wlr_pointer *pointer)
+ 		if (libinput_device_config_send_events_get_modes(device))
+ 			libinput_device_config_send_events_set_mode(device, send_events_mode);
+ 
+-		if (libinput_device_config_accel_is_available(device)) {
++		if (libinput_device_config_accel_is_available(device)
++				&& !macaccel(device)) {
+ 			libinput_device_config_accel_set_profile(device,
+ 					builtin ? accel_profile_builtin : accel_profile);
+ 			/* touchpads (they tap) get their own speed */
+@@ -1948,6 +1960,67 @@ createpointer(struct wlr_pointer *pointer)
+ 	wlr_cursor_attach_input_device(cursor, &pointer->base);
+ }
+ 
++/* macOS's trackpad pointer curve, sampled from IOHIDFamily's parametric
++ * acceleration with the HIDAccelCurves macOS reports for its trackpads, at
++ * the default tracking speed (0.6875): pointer speed in macOS points per
++ * ms, for finger speeds 0, 11, 22 ... 693 mm/s (the last two points carry
++ * on as a line). As published for Apple trackpads at 98 units/mm with a
++ * step of 1.078 units/ms (omarchy PR 19647, after davefano's
++ * omarchy-trackpad-plus). */
++static const double mac_curve_step_mm_s = 11.0;
++static const double mac_curve[64] = {
++	0, 0.04425, 0.10053, 0.19062, 0.28687, 0.39515, 0.51815, 0.65609,
++	0.80915, 0.97743, 1.161, 1.3598, 1.574, 1.8035, 2.0482, 2.3082,
++	2.5833, 2.8736, 3.179, 3.4993, 3.8344, 4.1838, 4.547, 4.9234,
++	5.3124, 5.7132, 6.1251, 6.5475, 6.9798, 7.4211, 7.8708, 8.3283,
++	8.7928, 9.2636, 9.7401, 10.222, 10.707, 11.197, 11.689, 12.183,
++	12.679, 13.176, 13.673, 14.169, 14.664, 15.157, 15.648, 16.135,
++	16.618, 17.096, 17.569, 18.036, 18.495, 18.948, 19.392, 19.827,
++	20.252, 20.668, 21.072, 21.464, 21.844, 22.211, 22.564, 22.903,
++};
++
++/* Give DEVICE macOS's pointer curve through libinput's custom profile if
++ * it's one of config.h's mac_touchpads; 1 if it is. libinput feeds the
++ * custom curve raw device units per ms and moves the pointer by what it
++ * returns, in pixels, so the curve is resampled for the sensor's
++ * resolution and scaled to this screen's pixels. Scrolling keeps the speed
++ * libinput's adaptive profile gives a touchpad (scroll_factor still
++ * applies): 0.9 * 0.2968 of a 1000 dpi mouse's units per mm. */
++int
++macaccel(struct libinput_device *device)
++{
++	const MacTouchpad *t = NULL;
++	struct libinput_config_accel *accel;
++	double points[LENGTH(mac_curve)], scroll[2];
++	size_t i;
++	int ok;
++
++	if (!(libinput_device_config_accel_get_profiles(device)
++			& LIBINPUT_CONFIG_ACCEL_PROFILE_CUSTOM))
++		return 0;
++	for (i = 0; i < LENGTH(mac_touchpads); i++)
++		if (!strcmp(libinput_device_get_name(device), mac_touchpads[i].name))
++			t = &mac_touchpads[i];
++	if (!t || t->units_per_mm <= 0)
++		return 0;
++
++	for (i = 0; i < LENGTH(mac_curve); i++)
++		points[i] = mac_curve[i] * t->px_per_point;
++	scroll[0] = 0;
++	scroll[1] = 0.9 * 0.2968 * (1000 / 25.4) / t->units_per_mm;
++
++	if (!(accel = libinput_config_accel_create(LIBINPUT_CONFIG_ACCEL_PROFILE_CUSTOM)))
++		return 0;
++	ok = libinput_config_accel_set_points(accel, LIBINPUT_ACCEL_TYPE_MOTION,
++			mac_curve_step_mm_s * t->units_per_mm / 1000,
++			LENGTH(points), points) == LIBINPUT_CONFIG_STATUS_SUCCESS
++		&& libinput_config_accel_set_points(accel, LIBINPUT_ACCEL_TYPE_SCROLL,
++			1.0, LENGTH(scroll), scroll) == LIBINPUT_CONFIG_STATUS_SUCCESS
++		&& libinput_device_config_accel_apply(device, accel) == LIBINPUT_CONFIG_STATUS_SUCCESS;
++	libinput_config_accel_destroy(accel);
++	return ok;
++}
++
+ void
+ createpointerconstraint(struct wl_listener *listener, void *data)
+ {
+-- 
+2.56.1
+

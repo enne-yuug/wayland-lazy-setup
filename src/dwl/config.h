@@ -185,11 +185,34 @@ static const enum libinput_config_accel_profile accel_profile_builtin = LIBINPUT
 /* pointer speed, -1.0 to 1.0, for mice and the TrackPoint (libinput's 0.0
  * felt slow; 0.3 is if anything quick on the TrackPoint) */
 static const double accel_speed = 0.3;
-/* the touchpad's (20-touchpad-speed.diff): 0.3 and 0.7 still felt slow */
+/* other touchpads' speed (20-touchpad-speed.diff), on libinput's curve; the
+ * ones in mac_touchpads below don't use it */
 static const double accel_speed_touchpad = 0.8;
 /* scroll distance per wheel notch or touchpad swipe: 1.0 is libinput's own,
  * which scrolled far too quickly, and 0.5 still did */
 static const double scroll_factor = 0.25;
+/* apps with a scroll_factor of their own, by app id (23-app-scroll.diff).
+ * foot: programs that take the mouse themselves (Claude Code, nvim) get one
+ * wheel click per line height scrolled, and foot's own multiplier doesn't
+ * apply to them, so 0.25 left them crawling. At the shell it does apply:
+ * the shell's speed is this times foot.ini's multiplier (1.5 in all), so
+ * change both to speed up only the programs. */
+static const AppScroll app_scroll[] = {
+	{ "foot", 1.0 },
+};
+/* Touchpads that move the pointer on macOS's own trackpad curve
+ * (22-mac-accel.diff): slow, small movements go a short way, fast ones a
+ * long way. libinput's curve with a high speed (0.8) moved small ones too
+ * far and fast ones too little. Each: libinput's name for it, its
+ * resolution in units per mm (EVIOCGABS; libinput doesn't report it), and
+ * screen pixels per macOS point: a point is about 0.2 mm on a MacBook, so
+ * 0.2 / the screen's mm per pixel. Raise that last number to go faster
+ * everywhere, like macOS's tracking speed slider. */
+static const MacTouchpad mac_touchpads[] = {
+	/* ThinkPad T14 Gen 1: 12 units/mm; its 309 mm 1920px panel, 0.161 mm per
+	 * px, is 1.24 px per point; 37% more, as that felt slow all along the curve */
+	{ "Synaptics TM3471-020", 12, 1.7 },
+};
 
 /* You can choose between:
 LIBINPUT_CONFIG_TAP_MAP_LRM -- 1/2/3 finger tap maps to left/right/middle
