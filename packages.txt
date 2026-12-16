@@ -31,7 +31,9 @@ xdg-desktop-portal
 xdg-desktop-portal-wlr  # screen sharing in Firefox
 firefox
 brightnessctl
-gtklock             # lock screen (~/.local/bin/lock): closing the lid locks; GTK3, already here for Thunar
+hyprlock            # lock screen (~/.local/bin/lock): closing the lid locks; a finger or the password unlocks
+fprintd             # the fingerprint reader, for hyprlock (fprintd-enroll adds a finger)
+librsvg             # rsvg-convert: the lock screen's disc, in the wallpaper's colours
 swayidle            # runs it before sleep (dwl-startup)
 mako                # notifications, gone after 5s (~/.config/mako); without one blueman opens dialogs
 libnotify           # notify-send

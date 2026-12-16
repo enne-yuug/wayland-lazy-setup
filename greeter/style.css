@@ -1,7 +1,7 @@
 /*
  * wayland-lazy-setup: the login screen's look
  * (/etc/nwg-hello/wayland-lazy-setup.css; wayland-lazy-setup.ui is its
- * layout). The lock screen's look (~/.config/gtklock/style.css), and kept
+ * layout). The lock screen's look (~/.config/hyprlock), and kept
  * in step with it. /usr/local/bin/wayland-lazy-setup-greeter puts the
  * wallpaper's colours in front of this file, under the lock screen's names
  * (lock_bg, the bar's colour for that wallpaper; lock_fg, its text;

@@ -240,7 +240,7 @@ static const char *filescmd[] = { "thunar", NULL };
  * sees it, so pressed again while rofi (or any rofi menu: Settings, Wi-Fi)
  * is open, it closes it instead of starting another */
 #define MENUCMD SHCMD("pkill -x -u \"$(id -u)\" rofi || exec rofi -show apps")
-/* ~/.local/bin/lock: gtklock in the wallpaper's colours */
+/* ~/.local/bin/lock: hyprlock in the wallpaper's colours */
 static const char *lockcmd[] = { "lock", NULL };
 
 /* media keys: on the Mac the OS handles these, here we do; the bar picks up

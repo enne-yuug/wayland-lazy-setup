@@ -8,8 +8,8 @@ dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP
 
 # Lock before sleeping, like the Mac: closing the lid suspends (systemd-
 # logind's default), and swayidle holds the sleep back until `lock` has
-# locked the screen (-w), so the programs wait behind the lock and your
-# password brings you back to them. Also when something else locks the
+# locked the screen (-w), so the programs wait behind the lock and a
+# finger or your password brings you back to them. Also when something else locks the
 # session (loginctl lock-session). dwl stops it on exit, with the rest.
 swayidle -w before-sleep lock lock lock &
 

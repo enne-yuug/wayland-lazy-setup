@@ -3,7 +3,7 @@
 
 # --- login: the login screen on tty1, made to look like the lock screen
 #     (greeter/, set up by install.sh; the live image keeps its tty1
-#     autologin instead). greetd runs nwg-hello (GTK3, like gtklock) in
+#     autologin instead). greetd runs nwg-hello (GTK3) in
 #     labwc, a small wlroots compositor (dwl's wlroots0.20)
 greetd
 nwg-hello
@@ -16,6 +16,6 @@ arch-install-scripts
 
 # --- kept from the current install, to review later: ly was the login
 #     screen before greetd (install.sh leaves it disabled), swaylock the lock
-#     screen before gtklock. Neither is used any more.
+#     screen before gtklock and hyprlock (`lock` still falls back to it).
 ly
 swaylock

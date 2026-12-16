@@ -1,53 +1,52 @@
 #!/bin/sh
 # lock: lock the screen, like the Mac when its lid closes. Everything keeps
-# running behind the lock; your password brings you back to it. On the live
-# image, whose user has no password, Enter unlocks.
+# running behind the lock; a finger on the reader or your password brings you
+# back to it (a finger once enrolled: fprintd-enroll). On the live image,
+# whose user has no password, Enter unlocks.
 #
 #   lock    lock now (Super+Ctrl+Q, as Ctrl+Cmd+Q on the Mac); swayidle runs
 #           it before the machine sleeps, so closing the lid locks
 #           (dwl-startup)
 #
-# gtklock draws the date and time, a padlock in a raised disc ("Locked")
-# and the password field (~/.config/gtklock/layout.ui and style.css) over
-# the current wallpaper, blurred and darkened so they stand out. Colours
-# from ~/.cache/wayland-lazy-setup/dwl-colors (written by `wallpaper`):
-# the bar's background and text, and the selected workspace's green.
-# --daemonize: it forks once the screen is locked, so the machine only
-# sleeps after.
+# hyprlock draws the date and time, a padlock in a raised disc ("Locked")
+# and the password field (~/.config/hyprlock/hyprlock.conf and panel.svg)
+# over the current wallpaper, blurred and darkened so they stand out. Colours
+# from ~/.cache/wayland-lazy-setup/dwl-colors (written by `wallpaper`): the
+# bar's background and text. Returns once the screen is locked, so the
+# machine only sleeps after.
 
 state=${XDG_STATE_HOME:-$HOME/.local/state}/wayland-lazy-setup
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/wayland-lazy-setup
-conf=${XDG_CONFIG_HOME:-$HOME/.config}/gtklock
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/hyprlock
 
 # already locked: a second one would fail to get the lock anyway
-pgrep -xu "$(id -u)" gtklock >/dev/null && exit 0
+pgrep -xu "$(id -u)" hyprlock >/dev/null && exit 0
 
-# gtklock not installed yet (a machine set up before it replaced swaylock,
-# until install.sh runs again): lock plainly rather than not at all
-if ! command -v gtklock >/dev/null; then
+# hyprlock or its config not there yet (a machine set up before it replaced
+# gtklock, until install.sh runs again): lock plainly rather than not at all
+if ! command -v hyprlock >/dev/null || [ ! -r "$conf/hyprlock.conf" ]; then
 	command -v swaylock >/dev/null && exec swaylock -f -c 000000
-	echo "lock: neither gtklock nor swaylock is installed" >&2
+	echo "lock: neither hyprlock nor swaylock is installed" >&2
 	exit 1
 fi
 
-mkdir -p "$cache/lock/xdg"
+mkdir -p "$cache/lock"
 
 # the bar's colours, Monokai until a wallpaper has set them
-bg=272822 fg=F8F8F2 sel=28C840
+bg=272822 fg=F8F8F2
 if [ -r "$cache/dwl-colors" ]; then
 	col() {
 		sed -n "s/^$1[[:space:]]*#\([0-9a-fA-F]\{6\}\).*/\1/p" "$cache/dwl-colors"
 	}
 	c=$(col bar-bg) && [ -n "$c" ] && bg=$c
 	c=$(col bar-fg) && [ -n "$c" ] && fg=$c
-	c=$(col sel-bg) && [ -n "$c" ] && sel=$c
 fi
 
 # the wallpaper on screen now (a symlink `wallpaper` keeps), blurred and
 # darkened: made ahead by cache-wallpapers when the image is in its cache
 # (the same file, same size and time), else made here once per image and
-# kept until the next one. Blurred at half size (about half a second; GTK
-# scales it back up, which a blur hides)
+# kept until the next one. Blurred at half size (about half a second;
+# hyprlock scales it back up, which a blur hides)
 walls_cache=${WALLPAPER_CACHE:-/usr/local/share/backgrounds/wayland-lazy-setup}
 back=
 if [ -e "$state/shown" ]; then
@@ -67,22 +66,44 @@ if [ -e "$state/shown" ]; then
 	fi
 fi
 
-# the style: the colours, the background, then ~/.config/gtklock/style.css
-{
-	printf '@define-color lock_bg #%s;\n' "$bg"
-	printf '@define-color lock_fg #%s;\n' "$fg"
-	printf '@define-color lock_sel #%s;\n' "$sel"
-	printf 'window { background-color: #%s; }\n' "$bg"
-	[ -n "$back" ] && printf 'window { background-image: url("file://%s"); }\n' "$back"
-	cat "$conf/style.css"
-} >"$cache/lock/style.css"
+# panel.svg in those colours, as a PNG: made once per pair of colours (and
+# again when panel.svg changes). shade HEX PERCENT: lighter or darker, and
+# as much more or less saturated, as GTK's shade() on the login screen
+shade() {
+	magick "xc:#$1" -modulate "$2,$2" -depth 8 -format '#%[hex:u.p{0,0}]' info:
+}
+panel=$cache/lock/panel-$bg-$fg.png
+if [ ! -s "$panel" ] || [ "$conf/panel.svg" -nt "$panel" ]; then
+	rm -f "$cache"/lock/panel-*.png
+	sed -e "s/@bg@/#$bg/g" -e "s/@fg@/#$fg/g" \
+		-e "s/@top@/$(shade "$bg" 230)/g" -e "s/@low@/$(shade "$bg" 70)/g" \
+		"$conf/panel.svg" | rsvg-convert -o "$panel.tmp" && mv "$panel.tmp" "$panel"
+fi
 
-# XDG_CONFIG_HOME set to an empty directory: GTK would otherwise apply
-# ~/.config/gtk-3.0/gtk.css (Thunar's translucent windows and entries) over
-# the lock screen's style, at a higher priority
-exec env XDG_CONFIG_HOME="$cache/lock/xdg" gtklock --daemonize \
-	--gtk-theme Adwaita-dark \
-	--style "$cache/lock/style.css" \
-	--layout "$conf/layout.ui" \
-	--time-format '%H:%M' \
-	--date-format '%A %-d %B'
+{
+	printf '$bg = %s\n$fg = %s\n' "$bg" "$fg"
+	printf '$back = %s\n$panel = %s\n' "$back" "$panel"
+	printf 'source = %s\n' "$conf/hyprlock.conf"
+} >"$cache/lock/hyprlock.conf"
+
+# in the background, with its messages in a log. If it crashes, dwl keeps the
+# screen locked with nothing on it to unlock with, so it's started again (a
+# few times at most: it also fails once dwl is gone)
+log=$cache/lock/hyprlock.log
+: >"$log"
+(
+	for _ in 1 2 3; do
+		hyprlock --no-fade-in --config "$cache/lock/hyprlock.conf" && break
+		sleep 1
+	done
+) </dev/null >>"$log" 2>&1 &
+
+# wait until the compositor says the screen is locked (5 seconds at most)
+i=0
+while [ "$i" -lt 100 ]; do
+	grep -q 'onLockLocked called' "$log" && exit 0
+	sleep 0.05
+	i=$((i + 1))
+done
+echo "lock: the screen didn't lock; see $log" >&2
+exit 1

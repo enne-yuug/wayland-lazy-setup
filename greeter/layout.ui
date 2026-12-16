@@ -3,7 +3,7 @@
   wayland-lazy-setup: the login screen's layout
   (/etc/nwg-hello/wayland-lazy-setup.ui, nwg-hello.json's "template-name";
   wayland-lazy-setup.css next to it styles it). The lock screen's layout
-  (~/.config/gtklock/layout.ui), with a person in the disc instead of the
+  (~/.config/hyprlock/hyprlock.conf), with a person in the disc instead of the
   padlock and your user name where "Locked" is. From top to bottom: the date
   and the time, the disc, the user name (a list, if there's more than one
   user), the password field. Enter logs in to the dwl session. Sleep,

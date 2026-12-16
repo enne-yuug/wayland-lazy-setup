@@ -908,6 +908,10 @@ main() {
 		info "Reboot, then log in at the login screen (it starts dwl)."
 		info "Super+Return terminal, Super+Space rofi, Super+B Firefox, Super+E files,"
 		info "Super+Shift+Q leaves dwl."
+		# a reader with no finger enrolled yet (no reader: fprintd-list fails)
+		if fprintd-list "$TARGET_USER" 2>/dev/null | grep -q 'no fingers enrolled'; then
+			info "Fingerprint reader found: run fprintd-enroll to unlock the screen with a finger."
+		fi
 	fi
 }
 
