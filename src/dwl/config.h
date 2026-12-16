@@ -101,8 +101,19 @@ static const struct blur_data blur_data    = { .num_passes = 2, .radius = 4, .no
 static const int launcher_backdrop         = 1;
 static const float backdrop_dim[]          = COLOR(0x00000040);
 
-/* tagging: dwmac persistent-workspaces 1..10 */
+/* tagging: dwmac persistent-workspaces 1..10. 9 is the house, as 9 was
+ * always the Mac's own screen there: docked (another monitor is on too) it's
+ * the built-in screen's only workspace, and that screen has no bar; the
+ * others and the status are on the monitor. On the laptop alone it's an
+ * ordinary workspace (28-home.diff) */
 static const char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" };
+static const int home_tag = 8; /* counted from 0 */
+/* built-in screens, by the start of the output's name */
+static const char *home_monitors[] = { "eDP", "LVDS", "DSI" };
+/* the house: Adwaita's go-home-symbolic (src/dwl/home.png, put there by
+ * install.sh), in the bar's text colour, and its size in pixels */
+static const char home_icon[] = "/usr/local/share/wayland-lazy-setup/home.png";
+static const int home_icon_size = 14;
 
 /* logging */
 static int log_level = WLR_ERROR;
@@ -291,7 +302,8 @@ static const Key keys[] = {
 	/* cmd-shift-minus / cmd-shift-equal: resize smart -50 / +50 (floating windows) */
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_minus,       resizefloat,      {.i = -50} },
 	{ MODKEY|WLR_MODIFIER_SHIFT, XKB_KEY_equal,       resizefloat,      {.i = +50} },
-	/* cmd-1..0: workspace 1..10; cmd-shift-1..0: move window there and follow */
+	/* cmd-1..0: workspace 1..10; cmd-shift-1..0: move window there and follow.
+	 * 9 is the laptop's screen when docked (home_tag) */
 	{ MODKEY,                    XKB_KEY_1,           view,             {.ui = 1 << 0} },
 	{ MODKEY,                    XKB_KEY_2,           view,             {.ui = 1 << 1} },
 	{ MODKEY,                    XKB_KEY_3,           view,             {.ui = 1 << 2} },

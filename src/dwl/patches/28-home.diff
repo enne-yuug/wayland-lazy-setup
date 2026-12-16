@@ -1,0 +1,507 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Wed, 16 Dec 2026 17:54:12 +0000
+Subject: [PATCH 28/28] home: docked, the built-in screen is one workspace, the house
+
+The status stays on the main monitor. With another monitor on, the built-in
+screen has no bar and shows only home_tag, a house on the main monitor's bar.
+config.h: home_tag, home_monitors, home_icon, home_icon_size
+---
+ config.def.h |   9 ++
+ dwl.c        | 283 ++++++++++++++++++++++++++++++++++++++++++++++++---
+ 2 files changed, 278 insertions(+), 14 deletions(-)
+
+diff --git a/config.def.h b/config.def.h
+index 505ed7f..5fc3f2b 100644
+--- a/config.def.h
++++ b/config.def.h
+@@ -37,6 +37,15 @@ static const struct blur_data blur_data    = { .num_passes = 3, .radius = 5, .no
+ 
+ /* tagging - no more than 31 */
+ static const char *tags[] = { "1", "2", "3", "4", "5", "6", "7", "8", "9" };
++/* the house, counted from 0: the built-in screen's only workspace when docked
++ * (another monitor is on too), an ordinary one otherwise */
++static const int home_tag = 8;
++/* built-in screens, by the start of the output's name */
++static const char *home_monitors[] = { "eDP", "LVDS", "DSI" };
++/* shown for it, in the text's colour: a PNG, of which only the alpha counts.
++ * Without the file, its name above */
++static const char home_icon[] = "/usr/local/share/wayland-lazy-setup/home.png";
++static const int home_icon_size = 14;
+ 
+ /* logging */
+ static int log_level = WLR_ERROR;
+diff --git a/dwl.c b/dwl.c
+index fd69ee8..09bfc80 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -103,8 +103,10 @@
+  * margin before it, which matches the pill's margin above and below */
+ #define PILLH(M)                MIN((M)->b.height, (int)roundf(bar_pill_height * (M)->b.scale))
+ #define PILLM(M)                (((M)->b.height - PILLH(M)) / 2)
+-#define PILLW(M, X)             MAX(PILLH(M), TEXTW(M, X) + 2 * (int)roundf(bar_pill_padx * (M)->b.scale))
+-#define TAGW(M, X)              (PILLM(M) + PILLW(M, X))
++#define PILLW(M, I)             MAX(PILLH(M), tagtextw(M, I) + 2 * (int)roundf(bar_pill_padx * (M)->b.scale))
++#define TAGW(M, I)              (PILLM(M) + PILLW(M, I))
++/* the built-in screen's own workspace when docked, see homemon */
++#define HOMETAG                 (1u << home_tag)
+ #define TAGSHOWN(M, OCC, I)     ((((OCC) | (M)->tagset[(M)->seltags]) >> (I)) & 1)
+ 
+ /* enums */
+@@ -420,7 +422,13 @@ static void destroykeyboardgroup(struct wl_listener *listener, void *data);
+ static Monitor *dirtomon(enum wlr_direction dir);
+ static void drawbar(Monitor *m);
+ static void drawbars(void);
++static void drawtag(Monitor *m, int x, int w, uint32_t i);
+ static int drawstatus(Monitor *m, int x, int render);
++static void dock(void);
++static Monitor *findhome(void);
++static pixman_image_t *homeicon(int size);
++static Monitor *mainmon(void);
++static int tagtextw(Monitor *m, uint32_t i);
+ static float *focusborder(Client *c);
+ static void focusclient(Client *c, LayerSurface *l, int lift);
+ static void focusmon(const Arg *arg);
+@@ -587,6 +595,8 @@ static struct wlr_output_layout *output_layout;
+ static struct wlr_box sgeom;
+ static struct wl_list mons;
+ static Monitor *selmon;
++static Monitor *homemon; /* the built-in screen while docked, else NULL */
++static uint32_t dockview = 1; /* the workspace in view on the main monitor */
+ static int consumed[KEY_MAX + 1];
+ 
+ /* Transactions: the scene graph is updated only once all visible clients have
+@@ -1269,12 +1279,12 @@ buttonpress(struct wl_listener *listener, void *data)
+ 			for (i = 0, x = 0; i < LENGTH(tags); i++) {
+ 				if (!TAGSHOWN(m, occ, i))
+ 					continue;
+-				if (bx >= x && bx < x + TAGW(m, tags[i])) {
++				if (bx >= x && bx < x + TAGW(m, i)) {
+ 					click = ClkTagBar;
+ 					arg.ui = 1u << i;
+ 					break;
+ 				}
+-				x += TAGW(m, tags[i]);
++				x += TAGW(m, i);
+ 			}
+ 		} else {
+ 			/* Change focus if the button was _pressed_ over a client
+@@ -1457,6 +1467,8 @@ cleanupmon(struct wl_listener *listener, void *data)
+ 		destroylocksurface(&m->destroy_lock_surface, NULL);
+ 	slidestop(m);
+ 	m->wlr_output->data = NULL;
++	if (m == homemon)
++		homemon = NULL;
+ 	wlr_output_layout_remove(output_layout, m->wlr_output);
+ 
+ 	closemon(m);
+@@ -1537,11 +1549,13 @@ closemon(Monitor *m)
+ 				break;
+ 			}
+ 		}
++		if (homemon)
++			selmon = mainmon();
+ 	}
+ 
+ 	wl_list_for_each(c, &clients, link) {
+ 		if (c->mon == m)
+-			setmon(c, selmon, c->tags);
++			setmon(c, homemon ? mainmon() : selmon, c->tags);
+ 	}
+ 	focusclient(focustop(selmon), NULL, 1);
+ 	printstatus();
+@@ -2662,7 +2676,7 @@ drawbar(Monitor *m)
+ 	drwl_setscheme(m->drw, colors[SchemeNorm]);
+ 	drwl_rect(m->drw, 0, 0, m->b.width, m->b.height, 1, 1);
+ 
+-	if (m == selmon) /* status is only drawn on the selected monitor */
++	if (m == mainmon()) /* the status stays there, whichever has the focus */
+ 		drawstatus(m, m->b.width - (int)roundf(barpadding * m->b.scale)
+ 				- drawstatus(m, 0, 0), 1);
+ 
+@@ -2680,12 +2694,13 @@ drawbar(Monitor *m)
+ 	for (i = 0, x = 0; i < LENGTH(tags); i++) {
+ 		if (!TAGSHOWN(m, occ, i))
+ 			continue;
+-		w = PILLW(m, tags[i]);
+-		pressed = ((urg | m->tagset[m->seltags]) >> i) & 1;
++		w = PILLW(m, i);
++		/* docked, with the focus on the built-in screen: only its house */
++		pressed = ((urg | (homemon && m == mainmon() && selmon == homemon
++				? HOMETAG : m->tagset[m->seltags])) >> i) & 1;
+ 		if (!pressed) {
+ 			drwl_setscheme(m->drw, colors[SchemeNorm]);
+-			drwl_text(m->drw, x + pm, 0, w, m->b.height,
+-					(w - TEXTW(m, tags[i])) / 2 + m->lrpad / 2, tags[i], 0);
++			drawtag(m, x + pm, w, i);
+ 			x += pm + w;
+ 			continue;
+ 		}
+@@ -2703,8 +2718,7 @@ drawbar(Monitor *m)
+ 			m->drw->subpixel = FCFT_SUBPIXEL_NONE;
+ 			bar = m->drw->image;
+ 			m->drw->image = cell;
+-			drwl_text(m->drw, 0, 0, w, m->b.height,
+-					(w - TEXTW(m, tags[i])) / 2 + m->lrpad / 2, tags[i], 0);
++			drawtag(m, 0, w, i);
+ 			m->drw->image = bar;
+ 			m->drw->subpixel = subpixel;
+ 			pixman_image_composite32(PIXMAN_OP_OVER, cell, NULL, bar,
+@@ -2721,6 +2735,174 @@ drawbar(Monitor *m)
+ 	wlr_buffer_unlock(&buf->base);
+ }
+ 
++void
++drawtag(Monitor *m, int x, int w, uint32_t i)
++{
++	/* A workspace's name, or the house (config.h home_icon), in the middle
++	 * of w pixels at x, in the current scheme */
++	int size = (int)roundf(home_icon_size * m->b.scale);
++	uint32_t fg = m->drw->scheme[ColFg], a = fg & 0xff;
++	pixman_color_t col;
++	pixman_image_t *icon, *fill;
++
++	if (1u << i != HOMETAG || !(icon = homeicon(size))) {
++		drwl_text(m->drw, x, 0, w, m->b.height,
++				(w - tagtextw(m, i)) / 2 + m->lrpad / 2, tags[i], 0);
++		return;
++	}
++	col.red = (uint16_t)((fg >> 24 & 0xff) * a * 257 / 255);
++	col.green = (uint16_t)((fg >> 16 & 0xff) * a * 257 / 255);
++	col.blue = (uint16_t)((fg >> 8 & 0xff) * a * 257 / 255);
++	col.alpha = (uint16_t)(a * 257);
++	if (!(fill = pixman_image_create_solid_fill(&col)))
++		return;
++	pixman_image_composite32(PIXMAN_OP_OVER, fill, icon, m->drw->image,
++			0, 0, 0, 0, x + (w - size) / 2, (m->b.height - size) / 2, size, size);
++	pixman_image_unref(fill);
++}
++
++int
++tagtextw(Monitor *m, uint32_t i)
++{
++	int size = (int)roundf(home_icon_size * m->b.scale);
++
++	return 1u << i == HOMETAG && homeicon(size) ? size + m->lrpad : TEXTW(m, tags[i]);
++}
++
++pixman_image_t *
++homeicon(int size)
++{
++	/* The house's shape (the PNG's alpha) at size pixels a side, each one
++	 * the average of those it covers; kept until another size is asked for.
++	 * NULL without the file: its name in tags is shown instead */
++	static pixman_image_t *icon;
++	static int have, failed;
++	png_image png = { .version = PNG_IMAGE_VERSION };
++	uint8_t *data, *out;
++	uint32_t sum, n, u, v, u0, u1, v0, v1;
++	int x, y, stride;
++
++	if (icon && have == size)
++		return icon;
++	if (failed || size <= 0 || !png_image_begin_read_from_file(&png, home_icon)) {
++		failed = 1;
++		return NULL;
++	}
++	png.format = PNG_FORMAT_RGBA;
++	data = ecalloc(1, PNG_IMAGE_SIZE(png));
++	if (icon)
++		pixman_image_unref(icon);
++	icon = NULL;
++	if (png_image_finish_read(&png, NULL, data, 0, NULL)
++			&& (icon = pixman_image_create_bits(PIXMAN_a8, size, size, NULL, 0))) {
++		out = (uint8_t *)pixman_image_get_data(icon);
++		stride = pixman_image_get_stride(icon);
++		for (y = 0; y < size; y++) {
++			v0 = (uint32_t)y * png.height / (uint32_t)size;
++			v1 = MAX(v0 + 1, (uint32_t)(y + 1) * png.height / (uint32_t)size);
++			for (x = 0; x < size; x++) {
++				u0 = (uint32_t)x * png.width / (uint32_t)size;
++				u1 = MAX(u0 + 1, (uint32_t)(x + 1) * png.width / (uint32_t)size);
++				for (sum = n = 0, v = v0; v < v1; v++)
++					for (u = u0; u < u1; u++, n++)
++						sum += data[(v * png.width + u) * 4 + 3];
++				out[y * stride + x] = (uint8_t)(sum / n);
++			}
++		}
++		have = size;
++	}
++	failed = !icon;
++	png_image_free(&png);
++	free(data);
++	return icon;
++}
++
++Monitor *
++findhome(void)
++{
++	/* The built-in screen (config.h home_monitors), if another is on too */
++	Monitor *m, *home = NULL;
++	int others = 0;
++	size_t i;
++
++	wl_list_for_each(m, &mons, link) {
++		if (!m->wlr_output->enabled && !m->asleep)
++			continue;
++		for (i = 0; i < LENGTH(home_monitors); i++)
++			if (!strncmp(m->wlr_output->name, home_monitors[i], strlen(home_monitors[i])))
++				break;
++		if (i < LENGTH(home_monitors) && !home)
++			home = m;
++		else
++			others = 1;
++	}
++	return others ? home : NULL;
++}
++
++Monitor *
++mainmon(void)
++{
++	/* The monitor with the status: the largest, the built-in screen only if
++	 * there's no other; of two the same, the one there first */
++	Monitor *m, *best = NULL;
++
++	wl_list_for_each(m, &mons, link) {
++		if (m == homemon || (!m->wlr_output->enabled && !m->asleep))
++			continue;
++		if (!best || m->wlr_output->width * m->wlr_output->height
++				>= best->wlr_output->width * best->wlr_output->height)
++			best = m;
++	}
++	return best;
++}
++
++void
++dock(void)
++{
++	/* A monitor came or went (updatemons() has set homemon). Docked, the
++	 * numbered workspaces move to the main monitor with their windows, and
++	 * the built-in screen shows only the house. On its own again, it gets
++	 * them back (closemon() moves the windows), on the one last in view;
++	 * the house stays a workspace for as long as it has windows. */
++	static Monitor *was;
++	Monitor *m = NULL, *o;
++	Client *c;
++	uint32_t seen;
++
++	if (homemon == was)
++		return;
++	if (homemon && (m = mainmon())) {
++		seen = homemon->tagset[homemon->seltags] & ~HOMETAG;
++		if (!seen)
++			seen = m->tagset[m->seltags] & ~HOMETAG;
++		m->tagset[m->seltags] = dockview = seen ? seen : 1;
++		homemon->tagset[0] = homemon->tagset[1] = HOMETAG;
++		if (!selmon || selmon == homemon)
++			selmon = m;
++		wl_list_for_each(c, &clients, link) {
++			if (c->mon == homemon && c->tags & ~HOMETAG)
++				setmon(c, m, c->tags);
++			else if (c->mon && c->mon != homemon && c->tags == HOMETAG)
++				setmon(c, homemon, HOMETAG);
++		}
++		arrange(m);
++		arrange(homemon);
++	} else if (was) {
++		/* it may be gone itself: only if it's still there */
++		wl_list_for_each(o, &mons, link) {
++			if (o != was || !o->wlr_output->enabled)
++				continue;
++			o->tagset[o->seltags] = dockview;
++			arrange(o);
++		}
++	}
++	was = homemon;
++	focusclient(focustop(selmon), NULL, 1);
++	if (homemon && !focustop(selmon))
++		warpcursor(NULL);
++	printstatus();
++}
++
+ void
+ drawbars(void)
+ {
+@@ -3489,6 +3671,7 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
+ 	Client *c = NULL, *w = NULL;
+ 	LayerSurface *l = NULL, *focusedl = NULL;
+ 	struct wlr_surface *surface = NULL;
++	Monitor *oldmon = selmon;
+ 
+ 	/* time is 0 in internal calls meant to restore pointer focus. */
+ 	if (time) {
+@@ -3522,6 +3705,9 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
+ 		/* Update selmon (even while dragging a window) */
+ 		if (sloppyfocus)
+ 			selmon = xytomon(cursor->x, cursor->y);
++		/* the house lights up with nothing on that screen to focus, too */
++		if (homemon && selmon != oldmon)
++			drawbars();
+ 	}
+ 
+ 	/* Update drag icon's position */
+@@ -3628,12 +3814,16 @@ occupiedtags(Monitor *m, uint32_t *urg)
+ 	if (urg)
+ 		*urg = 0;
+ 	wl_list_for_each(c, &clients, link) {
+-		if (c->mon != m)
++		/* the built-in screen has no bar when docked: its house is on the
++		 * main monitor's */
++		if (c->mon != m && !(homemon && c->mon == homemon && m == mainmon()))
+ 			continue;
+ 		occ |= c->tags;
+ 		if (urg && c->isurgent)
+ 			*urg |= c->tags;
+ 	}
++	if (homemon && m == mainmon())
++		occ |= HOMETAG; /* always in view, over there */
+ 	return occ;
+ }
+ 
+@@ -3979,6 +4169,11 @@ run(char *startup_cmd)
+ 	/* At this point the outputs are initialized, choose initial selmon based on
+ 	 * cursor position, and set default cursor image */
+ 	selmon = xytomon(cursor->x, cursor->y);
++	if (homemon && selmon == homemon) { /* docked: start on the main monitor */
++		selmon = mainmon();
++		wlr_cursor_warp_closest(cursor, NULL, selmon->m.x + selmon->m.width / 2.0,
++				selmon->m.y + selmon->m.height / 2.0);
++	}
+ 
+ 	/* TODO hack to get cursor to display in its initial location (100, 100)
+ 	 * instead of (0, 0) and then jumping. Still may not be fully
+@@ -4178,6 +4373,11 @@ setmon(Client *c, Monitor *m, uint32_t newtags)
+ 
+ 	if (oldmon == m)
+ 		return;
++	/* docked: the house on the built-in screen, only numbers elsewhere */
++	if (homemon && m == homemon)
++		newtags = HOMETAG;
++	else if (homemon && newtags & HOMETAG)
++		newtags &= ~HOMETAG;
+ 	c->mon = m;
+ 	if (!c->isfullscreen || wlr_box_empty(&c->prev))
+ 		c->prev = c->geom;
+@@ -4712,6 +4912,11 @@ tag(const Arg *arg)
+ 	Client *sel = focustop(selmon);
+ 	if (!sel || (arg->ui & TAGMASK) == 0)
+ 		return;
++	if (homemon && ((arg->ui & TAGMASK) == HOMETAG) != (sel->mon == homemon)) {
++		setmon(sel, sel->mon == homemon ? mainmon() : homemon, arg->ui & TAGMASK);
++		printstatus();
++		return;
++	}
+ 
+ 	sel->tags = arg->ui & TAGMASK;
+ 	focusclient(focustop(selmon), NULL, 1);
+@@ -4788,6 +4993,8 @@ toggletag(const Arg *arg)
+ 	Client *sel = focustop(selmon);
+ 	if (!sel || !(newtags = sel->tags ^ (arg->ui & TAGMASK)))
+ 		return;
++	if (homemon && (sel->mon == homemon || newtags & HOMETAG))
++		return;
+ 
+ 	sel->tags = newtags;
+ 	focusclient(focustop(selmon), NULL, 1);
+@@ -4801,6 +5008,8 @@ toggleview(const Arg *arg)
+ 	uint32_t newtagset;
+ 	if (!(newtagset = selmon ? selmon->tagset[selmon->seltags] ^ (arg->ui & TAGMASK) : 0))
+ 		return;
++	if (homemon && (selmon == homemon || newtagset & HOMETAG))
++		return;
+ 
+ 	selmon->tagset[selmon->seltags] = newtagset;
+ 	focusclient(focustop(selmon), NULL, 1);
+@@ -5023,7 +5232,7 @@ updatebar(Monitor *m)
+ {
+ 	/* Size the bar for its monitor and reload the font if the scale changed */
+ 	size_t i;
+-	int rw, rh, on = m->wlr_output->enabled && showbar;
++	int rw, rh, on = m->wlr_output->enabled && showbar && m != homemon;
+ 	char fontattrs[16];
+ 
+ 	wlr_output_transformed_resolution(m->wlr_output, &rw, &rh);
+@@ -5076,6 +5285,9 @@ updatemons(struct wl_listener *listener, void *data)
+ 	struct wlr_box old;
+ 	size_t i;
+ 
++	/* Docked or not, before anything is moved or measured */
++	homemon = findhome();
++
+ 	/* First remove from the layout the disabled monitors */
+ 	wl_list_for_each(m, &mons, link) {
+ 		if (m->wlr_output->enabled)
+@@ -5200,6 +5412,8 @@ updatemons(struct wl_listener *listener, void *data)
+ 		}
+ 	}
+ 
++	dock();
++
+ 	if (selmon && selmon->wlr_output->enabled) {
+ 		wl_list_for_each(c, &clients, link) {
+ 			if (!c->mon && client_surface(c)->mapped)
+@@ -5259,13 +5473,45 @@ urgent(struct wl_listener *listener, void *data)
+ void
+ view(const Arg *arg)
+ {
++	uint32_t ui = arg->ui & TAGMASK;
++	int moved = 0;
++
++	/* Docked, the house is the built-in screen, always in view there, and
++	 * the numbers are the others': go to the right monitor */
++	if (homemon && ui == HOMETAG) {
++		if (selmon == homemon)
++			return;
++		selmon = homemon;
++		focusclient(focustop(selmon), NULL, 1);
++		if (!focustop(selmon))
++			warpcursor(NULL);
++		printstatus();
++		return;
++	}
++	if (homemon && selmon == homemon) {
++		if (!ui)
++			return;
++		selmon = mainmon();
++		moved = 1;
++	}
++	if (moved && ui == selmon->tagset[selmon->seltags]) {
++		focusclient(focustop(selmon), NULL, 1);
++		if (!focustop(selmon))
++			warpcursor(NULL);
++		printstatus();
++		return;
++	}
+ 	if (!selmon || (arg->ui & TAGMASK) == selmon->tagset[selmon->seltags])
+ 		return;
+ 	selmon->seltags ^= 1; /* toggle sel tagset */
+ 	if (arg->ui & TAGMASK)
+ 		selmon->tagset[selmon->seltags] = arg->ui & TAGMASK;
++	if (homemon)
++		dockview = selmon->tagset[selmon->seltags];
+ 	focusclient(focustop(selmon), NULL, 1);
+ 	arrange(selmon);
++	if (moved && !focustop(selmon))
++		warpcursor(NULL);
+ 	printstatus();
+ }
+ 
+@@ -5511,6 +5757,15 @@ tagview(const Arg *arg)
+ 
+ 	if (!sel || !(arg->ui & TAGMASK))
+ 		return;
++	if (homemon && ((arg->ui & TAGMASK) == HOMETAG) != (sel->mon == homemon)) {
++		/* to or from the built-in screen */
++		wl_list_remove(&sel->link);
++		wl_list_insert(clients.prev, &sel->link);
++		tag(arg);
++		view(arg);
++		focusclient(sel, NULL, 1);
++		return;
++	}
+ 	if ((arg->ui & TAGMASK) != selmon->tagset[selmon->seltags]) {
+ 		wl_list_remove(&sel->link);
+ 		wl_list_insert(clients.prev, &sel->link);
+-- 
+2.56.1
+

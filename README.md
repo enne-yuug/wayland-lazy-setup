@@ -165,6 +165,8 @@ GPU, set `blur_data.num_passes` to 0 in `src/dwl/config.h` to turn blur off
 
 Super is the Mac's Cmd, and it's where Cmd is: on the laptop's own keyboard left Alt and the Windows key swap places (`system/etc/udev/hwdb.d`), so the key next to the space bar is Super and Alt is the one further out. Alt itself is left to apps: Firefox and LazyVim use Alt shortcuts. Right Alt is still AltGr. USB and Bluetooth keyboards aren't swapped: a Mac one has Cmd there already. On a laptop they also get the US layout, whatever the laptop's own is (`DWL_EXTERNAL_LAYOUT` in `~/.local/bin/dwl-session`, `27-external-layout.diff`).
 
+With a monitor plugged in, workspace 9 (a house on the bar) is the laptop's own screen, which has no bar and no other workspace: Super+9 goes there and Super+Shift+9 sends a window there. The other workspaces and the status are on the monitor, and move back to the laptop when it's unplugged.
+
 | Keys | Action | From |
 |---|---|---|
 | Super+Return | terminal (foot) | dwmac |
