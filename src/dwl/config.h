@@ -35,6 +35,11 @@ static const int barpadding                = 10; /* sketchybar padding_right=10 
 static const int bar_corner_radius         = 0;  /* square, like sketchybar's full-width bar */
 /* sketchybar label.font="GoMono Nerd Font:Regular:13.0"; size=10pt = 13px at 96 dpi */
 static const char *fonts[]                 = { "GoMono Nerd Font:size=10", "monospace:size=10" };
+/* Instead of fonts on a screen of fewer than coarse_ppi pixels per inch (a big
+ * desk monitor, not a laptop): larger, and smoothed in greys, as the colour
+ * fringes of subpixel smoothing show there. 0: never */
+static const char *coarse_fonts[]         = { "GoMono Nerd Font:size=12", "monospace:size=12" };
+static const int coarse_ppi                = 110;
 /* Monokai, from sketchybar/colors.sh; RRGGBBAA */
 static uint32_t colors[][3]                = {
 	/*               fg          bg          border (unused) */

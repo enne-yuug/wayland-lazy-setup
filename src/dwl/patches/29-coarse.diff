@@ -1,0 +1,82 @@
+coarse: a larger, grey bar font on screens with few pixels per inch
+
+config.h: coarse_fonts, coarse_ppi
+---
+diff --git a/config.def.h b/config.def.h
+index 5fc3f2b..7420ebb 100644
+--- a/config.def.h
++++ b/config.def.h
+@@ -21,6 +21,11 @@ static const int barheight                 = 0;  /* at least the font height + 2
+ static const int barpadding                = 2;  /* right of the status text */
+ static const int bar_corner_radius         = 0;  /* corners away from the screen edge */
+ static const char *fonts[]                 = { "monospace:size=10" };
++/* Instead of fonts on a screen of fewer than coarse_ppi pixels per inch (a big
++ * desk monitor, not a laptop): larger, and smoothed in greys, as the colour
++ * fringes of subpixel smoothing show there. 0: never */
++static const char *coarse_fonts[]         = { "monospace:size=12" };
++static const int coarse_ppi                = 110;
+ static uint32_t colors[][3]                = {
+ 	/*               fg          bg          border (unused) */
+ 	[SchemeNorm] = { 0xbbbbbbff, 0x222222ff, 0 },
+diff --git a/dwl.c b/dwl.c
+index 09bfc80..4e369a4 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -287,6 +287,7 @@ struct Monitor {
+ 	struct {
+ 		int width, height; /* buffer pixels */
+ 		int real_width, real_height; /* layout pixels */
++		int coarse; /* few pixels per inch: coarse_fonts */
+ 		float scale;
+ 	} b; /* bar area */
+ 	Drwl *drw;
+@@ -5227,12 +5228,23 @@ barsubpixel(enum wl_output_subpixel s)
+ 	}
+ }
+ 
++static int
++coarse(Monitor *m)
++{
++	/* Fewer than coarse_ppi pixels per inch? Not if it doesn't tell its size
++	 * (projectors, virtual outputs) */
++	struct wlr_output *o = m->wlr_output;
++
++	return o->phys_width > 0 && o->width * 25.4 / o->phys_width < coarse_ppi;
++}
++
+ void
+ updatebar(Monitor *m)
+ {
+-	/* Size the bar for its monitor and reload the font if the scale changed */
++	/* Size the bar for its monitor and reload the font if the scale or
++	 * the pixel density changed */
+ 	size_t i;
+-	int rw, rh, on = m->wlr_output->enabled && showbar && m != homemon;
++	int rw, rh, big, on = m->wlr_output->enabled && showbar && m != homemon;
+ 	char fontattrs[16];
+ 
+ 	wlr_output_transformed_resolution(m->wlr_output, &rw, &rh);
+@@ -5250,17 +5262,20 @@ updatebar(Monitor *m)
+ 		}
+ 	}
+ 
+-	if (m->drw->font && m->b.scale == m->wlr_output->scale)
++	big = coarse(m);
++	if (m->drw->font && m->b.scale == m->wlr_output->scale && m->b.coarse == big)
+ 		return;
+ 
+ 	if (m->drw->font)
+ 		drwl_font_destroy(m->drw->font);
+ 	snprintf(fontattrs, sizeof(fontattrs), "dpi=%.2f", 96. * m->wlr_output->scale);
+-	if (!(drwl_font_create(m->drw, LENGTH(fonts), fonts, fontattrs)))
++	if (!(big ? drwl_font_create(m->drw, LENGTH(coarse_fonts), coarse_fonts, fontattrs)
++			: drwl_font_create(m->drw, LENGTH(fonts), fonts, fontattrs)))
+ 		die("Could not load font");
+ 
+ 	m->b.scale = m->wlr_output->scale;
+-	m->drw->subpixel = barsubpixel(m->wlr_output->subpixel);
++	m->b.coarse = big;
++	m->drw->subpixel = big ? FCFT_SUBPIXEL_NONE : barsubpixel(m->wlr_output->subpixel);
+ 	m->lrpad = m->drw->font->height;
+ 	m->b.height = MAX(m->drw->font->height + 2, (int)roundf(barheight * m->b.scale));
+ 	m->b.real_height = (int)roundf((float)m->b.height / m->b.scale);

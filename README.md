@@ -266,7 +266,7 @@ home/                       mirrors $HOME: .zprofile, .zshrc, .p10k.zsh,
                             .config/{foot,nvim,rofi,gtk-3.0,gtk-4.0,hyprlock,mako,udiskie},
                             .local/bin/{dwl-session,dwl-status,dwl-startup,wallpaper,
                             lock,settings,displays,wifi,cache-wallpapers,artwork},
-                            .local/share/applications/wallpaper-art.desktop
+                            .local/share/applications/{wallpaper-art,network.cycles.wdisplays}.desktop
 wallpapers/                 the default wallpapers and credits.tsv, copied to ~/wallpapers
 splash/                     the disk password screen: plymouth theme, initramfs hook,
                             and what prepares its wallpaper

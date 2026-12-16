@@ -1,0 +1,17 @@
+# over wdisplays' own entry: ~/.local/bin/displays opens it and saves the
+# arrangement afterwards, which wdisplays by itself doesn't
+[Desktop Entry]
+Type=Application
+Categories=GTK;Settings;DesktopSettings;
+Exec=displays
+Icon=network.cycles.wdisplays
+
+Name=Displays
+GenericName=Displays configuration
+Comment=wlroots displays configuration
+Name[it]=Schermi
+GenericName[it]=Impostazioni degli schermi
+Comment[it]=Impostazioni degli schermi per wlroots
+Name[ru]=Экраны
+GenericName[ru]=Настройка экранов
+Comment[ru]=Настройка экранов для wlroots

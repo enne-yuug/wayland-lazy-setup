@@ -128,6 +128,72 @@ icc_image() {
 	printf '%s\n' "$out"
 }
 
+# screens: "NAME WxH" for each monitor that's on, in its own pixels as it's
+# turned. Not those with a scale: swaybg draws them at another size.
+screens() {
+	wlr-randr 2>/dev/null | awk '
+	function flush() {
+		if (name == "" || !on || w == "" || scale != 1) return
+		if (tf ~ /90|270/) print name, h "x" w
+		else print name, w "x" h
+	}
+	/^[^ ]/ { flush(); name = $1; on = 0; w = h = scale = tf = ""; next }
+	/^  Enabled:/ { on = $2 == "yes" }
+	/^  Transform:/ { tf = $2 }
+	/^  Scale:/ { scale = $2 + 0 }
+	/^    .*current/ { split($1, d, "x"); w = d[1]; h = d[2] }
+	END { flush() }'
+}
+
+# sized IMAGE WxH: print a copy of IMAGE that fills WxH exactly, cropped as
+# swaybg -m fill would (made once, the last few kept), or IMAGE itself if it's
+# no larger than that or resizing fails. swaybg's own shrinking is soft at
+# ratios like 3840 to 2560; an image of the screen's size it shows as it is.
+sized() {
+	dims=$(magick identify -format '%w %h' "$1[0]" 2>/dev/null) || dims="0 0"
+	if [ "${dims% *}" -lt "${2%x*}" ] || [ "${dims#* }" -lt "${2#*x}" ]; then
+		printf '%s\n' "$1"
+		return 0
+	fi
+	key=$(printf '%s\n' "$1" "$(stat -Lc %Y "$1")" "$2" | md5sum | cut -c1-16)
+	out=$cache/sized-wallpaper-$key.jpg
+	if [ ! -r "$out" ]; then
+		mkdir -p "$cache"
+		tmp=$cache/sized-wallpaper.$$.jpg
+		if magick "$1[0]" -filter Lanczos -resize "$2^" -gravity center \
+			-extent "$2" -strip -sampling-factor 4:4:4 -quality 95 "$tmp"; then
+			# shellcheck disable=SC2012
+			ls -t "$cache"/sized-wallpaper-*.jpg 2>/dev/null | tail -n +6 |
+				while IFS= read -r f; do rm -f "$f"; done
+			mv "$tmp" "$out"
+		else
+			echo "wallpaper: couldn't resize $1 to $2" >&2
+			rm -f "$tmp"
+			out=$1
+		fi
+	fi
+	printf '%s\n' "$out"
+}
+
+# background exec|fork IMAGE: swaybg with IMAGE, in place of this script or on
+# its own: each monitor's copy at its size, and IMAGE for any that comes later
+background() {
+	how=$1
+	full=$(icc_image "$2")
+	on=$(screens) || on=
+	set -- -o '*' -m fill -i "$full"
+	while read -r name size; do
+		[ -n "$size" ] || continue
+		set -- "$@" -o "$name" -m fill -i "$(sized "$full" "$size")"
+	done <<-EOF
+		$on
+	EOF
+	case $how in
+	exec) exec swaybg "$@" </dev/null ;;
+	fork) setsid -f swaybg "$@" </dev/null >/dev/null 2>&1 ;;
+	esac
+}
+
 # icc_colors FILE...: convert every #rrggbb in the FILEs (any alpha after it
 # stays) from sRGB to the display profile, in place. Leaves them as they are
 # without a profile or if converting fails.
@@ -331,8 +397,7 @@ show() {
 	if [ -n "${WAYLAND_DISPLAY-}" ]; then
 		# the new swaybg draws before the old one goes, so no flash
 		old=$(pgrep -u "$(id -u)" -x swaybg || true)
-		shown_img=$(icc_image "$1")
-		setsid -f swaybg -m fill -i "$shown_img" </dev/null >/dev/null 2>&1
+		background fork "$1"
 		[ -z "$old" ] || { sleep 0.5; kill $old 2>/dev/null || true; }
 	fi
 }
@@ -383,7 +448,7 @@ case ${1-} in
 		mark "$img"
 	fi
 	[ "${1-}" != --pick ] || exit 0
-	exec swaybg -m fill -i "$(icc_image "$img")" </dev/null
+	background exec "$img"
 	;;
 -*)
 	echo "wallpaper: unknown option $1 (see --help)" >&2
