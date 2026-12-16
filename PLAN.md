@@ -83,7 +83,7 @@ Use the same interface as x11-lazy-setup:
 
 - **Must have:** rounded corners, transparency and blur on the bar and the terminal.
 - **Bar shape:** the same as the x11 repo: a full-width strip on the top edge, not a floating pill. **Square corners** (the user asked: "dont round the bar corners"; rounded bottom corners were tried on 11 Dec 2026 and dropped the same day); `bar_corner_radius = 0`.
-- **Launcher:** rofi with icons, `-show apps` (~/.local/bin/launcher: drun's list as a script mode, plus `note NAME`, `qnote`, `journal`; was `-show drun` until 2026-12-12) (was wmenu, built from source with a `-H` patch, until 2026-12-07).
+- **Launcher:** rofi with icons, `-show apps` (~/.local/bin/launcher: drun's list as a script mode, plus `note NAME`, `qnote` (`journal` dropped 16 Dec 2026: journal entries are on paper); was `-show drun` until 2026-12-12) (was wmenu, built from source with a `-H` patch, until 2026-12-07).
 - **Windows:** all of them get rounded corners and shadows.
 - **XWayland:** no.
 - **Network:** NetworkManager (nmtui), as in the x11 repo.

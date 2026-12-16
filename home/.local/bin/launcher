@@ -7,7 +7,6 @@
 #
 #   note NAME   ~/notes/NAME.md
 #   qnote       ~/quick-notes/dd-mm-yy_hh:mm.md
-#   journal     ~/journal/dd-mm-yy_hh:mm.md
 #
 # each created if it isn't there yet and opened in nvim in foot. Anything
 # else typed that matches no app runs as a command, as in drun.
@@ -40,10 +39,6 @@ note\ *)
 	;;
 qnote | qnote\ *)
 	edit "$HOME/quick-notes/$(date +%d-%m-%y_%H:%M).md"
-	exit 0
-	;;
-journal | journal\ *)
-	edit "$HOME/journal/$(date +%d-%m-%y_%H:%M).md"
 	exit 0
 	;;
 esac
