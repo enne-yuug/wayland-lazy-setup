@@ -5,9 +5,9 @@
 Type=Application
 Name=Settings
 GenericName=Settings
-Comment=Wi-Fi, Bluetooth, sound, network and mobile network
+Comment=Wi-Fi, Bluetooth, sound, displays, network and mobile network
 Icon=preferences-system
 Exec=settings
 Terminal=false
 Categories=Settings;
-Keywords=settings;preferences;wifi;wi-fi;wireless;network;internet;vpn;bluetooth;sound;audio;volume;speaker;microphone;mobile;cellular;wwan;sim;
+Keywords=settings;preferences;wifi;wi-fi;wireless;network;internet;vpn;bluetooth;sound;audio;volume;speaker;microphone;display;displays;monitor;screen;resolution;mobile;cellular;wwan;sim;

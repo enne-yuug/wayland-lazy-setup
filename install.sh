@@ -630,6 +630,13 @@ place_system() {
 		info "  $rel"
 		as_root install -D -m 644 "$src" "$dst"
 	done < <(cd "$REPO/system" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
+	# the built-in keyboard's swapped keys: into udev's compiled database,
+	# the one systemd's pacman hook keeps up to date
+	dst=$ROOT/etc/udev/hwdb.d/90-wayland-lazy-setup-keyboard.hwdb
+	if [[ $dst -nt $ROOT/usr/lib/udev/hwdb.bin ]] || { ((DRY_RUN)) && [[ ! -e $dst ]]; }; then
+		info "  udev: the built-in keyboard's Alt and Super swap (from the next boot)"
+		as_root systemd-hwdb ${ROOT:+--root="$ROOT"} --usr update
+	fi
 }
 
 set_shell() {

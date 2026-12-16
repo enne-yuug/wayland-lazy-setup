@@ -1,0 +1,76 @@
+#!/bin/sh
+# displays: arrange the monitors (Settings > Displays in rofi). Opens
+# wdisplays, where you drag them into place and pick resolution, refresh rate
+# and scale, then Apply. wdisplays forgets it all at the next login, so what's
+# on when you close it is saved here, one arrangement per set of monitors, and
+# kanshi (dwl-startup) brings it back whenever that set is connected.
+#
+#   displays           open wdisplays, then save
+#   displays --save    only save the arrangement as it is now
+#   displays --watch   become kanshi with the saved ones (dwl-startup)
+
+set -eu
+
+dir=${XDG_STATE_HOME:-$HOME/.local/state}/wayland-lazy-setup/displays
+conf=$dir/config # every *.profile in $dir, for kanshi
+mkdir -p "$dir"
+
+# kanshi's "output" lines for the monitors as they are now, from wlr-randr. A
+# monitor with a serial number goes by that, as it may be on another port next
+# time; one without (the laptop's own) by its port.
+outputs() {
+	wlr-randr | awk '
+	function flush() {
+		if (name == "") return
+		id = serial != "" ? make " " model " " serial : name
+		gsub(/"/, "", id)
+		if (on) printf "\toutput \"%s\" enable mode %s position %s scale %s transform %s\n", id, mode, pos, scale, tf
+		else printf "\toutput \"%s\" disable\n", id
+	}
+	/^[^ ]/ { flush(); name = $1; make = model = serial = mode = ""; on = 0; next }
+	{ v = $0; sub(/^ *[^:]*: */, "", v) }
+	/^  Make:/ { make = v }
+	/^  Model:/ { model = v }
+	/^  Serial:/ { serial = v }
+	/^  Enabled:/ { on = v == "yes" }
+	/^  Position:/ { pos = v }
+	/^  Scale:/ { scale = v }
+	/^  Transform:/ { tf = v }
+	/^    .*current/ { mode = $1 "@" $3 "Hz" }
+	END { flush() }' | LC_ALL=C sort
+}
+
+save() {
+	now=$(outputs)
+	case $now in
+	*' enable mode '[0-9]*) ;;
+	*)
+		echo "displays: no monitor is on; not saved" >&2
+		return 1
+		;;
+	esac
+	# the set of monitors, whatever their settings
+	key=$(printf '%s\n' "$now" | cut -d'"' -f2 | md5sum | cut -c1-12)
+	printf 'profile p%s {\n%s\n}\n' "$key" "$now" >"$dir/$key.profile"
+	cat "$dir"/*.profile >"$conf.new"
+	mv "$conf.new" "$conf"
+}
+
+case ${1-} in
+--save) save ;;
+--watch)
+	[ -e "$conf" ] || : >"$conf"
+	exec kanshi -c "$conf"
+	;;
+'')
+	# kanshi would put the old arrangement back meanwhile
+	pkill -u "$(id -u)" -x kanshi || true
+	wdisplays || true
+	save || true
+	exec "$0" --watch
+	;;
+*)
+	echo "usage: displays [--save | --watch]" >&2
+	exit 1
+	;;
+esac

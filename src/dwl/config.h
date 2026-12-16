@@ -132,9 +132,10 @@ static const MonitorRule monrules[] = {
 
 /* keyboard: left empty, so xkbcommon takes the layout from XKB_DEFAULT_*,
  * which ~/.local/bin/dwl-session sets from the machine's own setting
- * (`localectl set-x11-keymap`, kept in /etc/vconsole.conf), "gb" if none,
- * plus altwin:swap_lalt_lwin: left Alt and left Super swap places, so
- * Super (MODKEY) is next to the space bar where Cmd is on the Mac */
+ * (`localectl set-x11-keymap`, kept in /etc/vconsole.conf), "gb" if none.
+ * On the laptop's own keyboard left Alt and left Super swap places, so
+ * Super (MODKEY) is next to the space bar where Cmd is on the Mac: udev does
+ * that (system/etc/udev/hwdb.d), so other keyboards keep their layout */
 static const struct xkb_rule_names xkb_rules = {
 	/* can specify fields: rules, model, layout, variant, options */
 	.layout = NULL,
@@ -188,9 +189,12 @@ static const double accel_speed = 0.3;
 /* other touchpads' speed (20-touchpad-speed.diff), on libinput's curve; the
  * ones in mac_touchpads below don't use it */
 static const double accel_speed_touchpad = 0.8;
-/* scroll distance per wheel notch or touchpad swipe: 1.0 is libinput's own,
- * which scrolled far too quickly, and 0.5 still did */
+/* scroll distance per touchpad swipe: 1.0 is libinput's own, which scrolled
+ * far too quickly, and 0.5 still did */
 static const double scroll_factor = 0.25;
+/* and per notch of a mouse's wheel, in every app (26-wheel-scroll.diff):
+ * 1.0 is the usual distance */
+static const double scroll_factor_wheel = 1.0;
 /* unlocked, the lock screen slides up off the screen, its blurred wallpaper
  * with it, over the desktop (24-lock-slide.diff): how long that takes, in
  * milliseconds. 0: it goes at once */
@@ -224,8 +228,8 @@ LIBINPUT_CONFIG_TAP_MAP_LMR -- 1/2/3 finger tap maps to left/middle/right
 */
 static const enum libinput_config_tap_button_map button_map = LIBINPUT_CONFIG_TAP_MAP_LRM;
 
-/* key definitions: Cmd on the Mac = Super here, which dwl-session swaps
- * with left Alt so it sits where Cmd does. Not Alt itself: Firefox
+/* key definitions: Cmd on the Mac = Super here, which udev swaps
+ * with left Alt on the laptop's keyboard so it sits where Cmd does. Not Alt itself: Firefox
  * (Alt+1..9, menus) and LazyVim (Alt+J/K) use it */
 #define MODKEY WLR_MODIFIER_LOGO
 

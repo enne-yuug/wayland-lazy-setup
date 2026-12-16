@@ -8,17 +8,30 @@ export XDG_CURRENT_DESKTOP=wlr
 
 # Keyboard layout: the machine's own (`localectl set-x11-keymap gb`, which
 # systemd keeps in /etc/vconsole.conf), "gb" when it has none. dwl's
-# config.h leaves the layout empty so xkbcommon reads these. On top of the
-# machine's options, left Alt and left Super swap places, so dwl's mod key
-# (Super) sits next to the space bar like Cmd on the Mac, and apps get Alt
-# from the key further out. Right Alt stays AltGr.
+# config.h leaves the layout empty so xkbcommon reads these. On the laptop's
+# own keyboard left Alt and left Super swap places, so dwl's mod key (Super)
+# sits next to the space bar like Cmd on the Mac, and apps get Alt from the
+# key further out: udev does that (keyswap below), as an XKB option would
+# swap them on every keyboard, a Mac one too. Until install.sh has put that
+# file in place, the XKB option does it. Right Alt stays AltGr.
+keyswap=/etc/udev/hwdb.d/90-wayland-lazy-setup-keyboard.hwdb
 if [[ -z $XKB_DEFAULT_LAYOUT ]]; then
 	local XKBLAYOUT= XKBMODEL= XKBVARIANT= XKBOPTIONS=
 	[[ -r /etc/vconsole.conf ]] && eval "$(grep -E '^XKB(LAYOUT|MODEL|VARIANT|OPTIONS)=' /etc/vconsole.conf)"
 	export XKB_DEFAULT_LAYOUT=${XKBLAYOUT:-gb}
 	[[ -n $XKBMODEL ]] && export XKB_DEFAULT_MODEL=$XKBMODEL
 	[[ -n $XKBVARIANT ]] && export XKB_DEFAULT_VARIANT=$XKBVARIANT
-	export XKB_DEFAULT_OPTIONS=${XKBOPTIONS:+$XKBOPTIONS,}altwin:swap_lalt_lwin
+	[[ -e $keyswap ]] || XKBOPTIONS=${XKBOPTIONS:+$XKBOPTIONS,}altwin:swap_lalt_lwin
+	[[ -n $XKBOPTIONS ]] && export XKB_DEFAULT_OPTIONS=$XKBOPTIONS
+fi
+unset keyswap
+
+# USB and Bluetooth keyboards on a laptop (one with a built-in, PS/2-style
+# keyboard) get a layout of their own: the one on the desk is US, whatever
+# the laptop's is (src/dwl/patches/27-external-layout.diff). Empty: the same
+# as the laptop's.
+if [[ -z ${DWL_EXTERNAL_LAYOUT+set} ]] && grep -q 'AT Translated Set 2 keyboard' /proc/bus/input/devices 2>/dev/null; then
+	export DWL_EXTERNAL_LAYOUT=us
 fi
 
 # No GPU render node (a VM without 3D): render with llvmpipe instead.

@@ -55,7 +55,10 @@ blueman             # Bluetooth (blueman-manager; blueman-applet pairs, dwl-star
 bluez               # the Bluetooth daemon (enabled by install.sh)
 bluez-utils
 pavucontrol         # sound: outputs, inputs, per-app volume
+wdisplays           # monitors: drag into place, resolution, refresh rate (~/.local/bin/displays)
+kanshi              # puts them back when they're plugged in (displays --watch, dwl-startup)
 nm-connection-editor  # wired, VPN, hidden and enterprise Wi-Fi, mobile broadband
+piper               # gaming mouse buttons, stored in the mouse itself (libratbag; Logitech G604)
 modemmanager        # mobile broadband / SIM cards (enabled by install.sh)
 polkit-gnome        # asks for your password when a setting needs root (dwl-startup)
 

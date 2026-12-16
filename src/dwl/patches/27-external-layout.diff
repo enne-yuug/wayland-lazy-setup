@@ -1,0 +1,149 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Wed, 16 Dec 2026 17:29:17 +0000
+Subject: [PATCH 27/27] external-layout: USB and Bluetooth keyboards get their own
+ layout
+
+$DWL_EXTERNAL_LAYOUT (an XKB layout, like us) is for keyboards plugged in
+or paired; the built-in one keeps $XKB_DEFAULT_LAYOUT. They go in a
+keyboard group of their own. Unset or empty: one layout for all.
+---
+ dwl.c | 51 ++++++++++++++++++++++++++++++++++++++++++---------
+ 1 file changed, 42 insertions(+), 9 deletions(-)
+
+diff --git a/dwl.c b/dwl.c
+index 33db521..fd69ee8 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -9,6 +9,7 @@
+ #include <libinput.h>
+ #include <limits.h>
+ #include <linux/input-event-codes.h>
++#include <linux/input.h>
+ #include <math.h>
+ #include <png.h>
+ #include <scenefx/render/fx_renderer/fx_renderer.h>
+@@ -384,7 +385,7 @@ static int cornerradius(Client *c);
+ static void createdecoration(struct wl_listener *listener, void *data);
+ static void createidleinhibitor(struct wl_listener *listener, void *data);
+ static void createkeyboard(struct wlr_keyboard *keyboard);
+-static KeyboardGroup *createkeyboardgroup(void);
++static KeyboardGroup *createkeyboardgroup(const char *layout);
+ static void createlayersurface(struct wl_listener *listener, void *data);
+ static void createlocksurface(struct wl_listener *listener, void *data);
+ static void coverbpc(struct wlr_output *output);
+@@ -577,6 +578,7 @@ static struct wlr_session_lock_v1 *cur_lock;
+ 
+ static struct wlr_seat *seat;
+ static KeyboardGroup *kb_group;
++static KeyboardGroup *ext_group; /* USB and Bluetooth keyboards, if $DWL_EXTERNAL_LAYOUT is set */
+ static unsigned int cursor_mode;
+ static Client *grabc;
+ static int grabcx, grabcy; /* client-relative */
+@@ -1390,6 +1392,8 @@ cleanup(void)
+ 	wlr_xcursor_manager_destroy(cursor_mgr);
+ 
+ 	destroykeyboardgroup(&kb_group->destroy, NULL);
++	if (ext_group)
++		destroykeyboardgroup(&ext_group->destroy, NULL);
+ 
+ 	input_method_relay_finish(input_method_relay);
+ 	input_method_relay = NULL;
+@@ -1721,16 +1725,31 @@ createidleinhibitor(struct wl_listener *listener, void *data)
+ void
+ createkeyboard(struct wlr_keyboard *keyboard)
+ {
++	KeyboardGroup *group = kb_group;
++	struct libinput_device *device;
++	unsigned int bus;
++
++	/* One plugged in or paired has a layout of its own: every keyboard in a
++	 * wlr_keyboard_group has the same keymap, so it goes in another group */
++	if (ext_group && wlr_input_device_is_libinput(&keyboard->base)
++			&& (device = wlr_libinput_get_device_handle(&keyboard->base))) {
++		bus = libinput_device_get_id_bustype(device);
++		if (bus == BUS_USB || bus == BUS_BLUETOOTH)
++			group = ext_group;
++	}
++
+ 	/* Set the keymap to match the group keymap */
+-	wlr_keyboard_set_keymap(keyboard, kb_group->wlr_group->keyboard.keymap);
++	wlr_keyboard_set_keymap(keyboard, group->wlr_group->keyboard.keymap);
+ 
+ 	/* Add the new keyboard to the group */
+-	wlr_keyboard_group_add_keyboard(kb_group->wlr_group, keyboard);
++	wlr_keyboard_group_add_keyboard(group->wlr_group, keyboard);
+ }
+ 
+ KeyboardGroup *
+-createkeyboardgroup(void)
++createkeyboardgroup(const char *layout)
+ {
++	/* layout: instead of xkb_rules' (and $XKB_DEFAULT_LAYOUT), unless NULL */
++	struct xkb_rule_names names = xkb_rules;
+ 	KeyboardGroup *group = ecalloc(1, sizeof(*group));
+ 	struct xkb_context *context;
+ 	struct xkb_keymap *keymap;
+@@ -1739,9 +1758,16 @@ createkeyboardgroup(void)
+ 	group->wlr_group->data = group;
+ 
+ 	/* Prepare an XKB keymap and assign it to the keyboard group. */
++	if (layout) {
++		names.layout = layout;
++		names.variant = NULL;
++	}
+ 	context = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+-	if (!(keymap = xkb_keymap_new_from_names(context, &xkb_rules,
+-				XKB_KEYMAP_COMPILE_NO_FLAGS)))
++	keymap = xkb_keymap_new_from_names(context, &names, XKB_KEYMAP_COMPILE_NO_FLAGS);
++	if (!keymap && layout) /* no such layout: the usual one */
++		keymap = xkb_keymap_new_from_names(context, &xkb_rules,
++				XKB_KEYMAP_COMPILE_NO_FLAGS);
++	if (!keymap)
+ 		die("failed to compile keymap");
+ 
+ 	wlr_keyboard_set_keymap(&group->wlr_group->keyboard, keymap);
+@@ -3021,7 +3047,8 @@ inputdevice(struct wl_listener *listener, void *data)
+ 	 * there are no pointer devices, so we always include that capability. */
+ 	/* TODO do we actually require a cursor? */
+ 	caps = WL_SEAT_CAPABILITY_POINTER;
+-	if (!wl_list_empty(&kb_group->wlr_group->devices))
++	if (!wl_list_empty(&kb_group->wlr_group->devices)
++			|| (ext_group && !wl_list_empty(&ext_group->wlr_group->devices)))
+ 		caps |= WL_SEAT_CAPABILITY_KEYBOARD;
+ 	wlr_seat_set_capabilities(seat, caps);
+ }
+@@ -4253,6 +4280,7 @@ setuptheme(void)
+ void
+ setup(void)
+ {
++	const char *layout;
+ 	int drm_fd, i, sig[] = {SIGCHLD, SIGINT, SIGTERM, SIGPIPE};
+ 	struct sigaction sa = {.sa_flags = SA_RESTART, .sa_handler = handlesig};
+ 	sigemptyset(&sa.sa_mask);
+@@ -4477,7 +4505,12 @@ setup(void)
+ 	wl_signal_add(&seat->events.request_start_drag, &request_start_drag);
+ 	wl_signal_add(&seat->events.start_drag, &start_drag);
+ 
+-	kb_group = createkeyboardgroup();
++	/* kb_group last: each one becomes the seat's keyboard */
++	if ((layout = getenv("DWL_EXTERNAL_LAYOUT")) && *layout) {
++		ext_group = createkeyboardgroup(layout);
++		wl_list_init(&ext_group->destroy.link);
++	}
++	kb_group = createkeyboardgroup(NULL);
+ 	wl_list_init(&kb_group->destroy.link);
+ 
+ 	output_mgr = wlr_output_manager_v1_create(dpy);
+@@ -5241,7 +5274,7 @@ virtualkeyboard(struct wl_listener *listener, void *data)
+ {
+ 	struct wlr_virtual_keyboard_v1 *kb = data;
+ 	/* virtual keyboards shouldn't share keyboard group */
+-	KeyboardGroup *group = createkeyboardgroup();
++	KeyboardGroup *group = createkeyboardgroup(NULL);
+ 	group->virtual_keyboard = &kb->keyboard;
+ 	/* Set the keymap to match the group keymap */
+ 	wlr_keyboard_set_keymap(&kb->keyboard, group->wlr_group->keyboard.keymap);
+-- 
+2.56.1
+

@@ -1,0 +1,9 @@
+# wayland-lazy-setup: on a laptop's own keyboard, left Alt and the Windows key
+# swap places, so Super (dwl's mod key) is next to the space bar, where Cmd is
+# on the Mac. Only there (atkbd: the built-in, PS/2-style keyboard): USB and
+# Bluetooth ones keep their own layout, as the one on the desk is a Mac one
+# with Cmd in that place already. install.sh compiles it into hwdb.bin
+# (place_system); it takes effect at the next boot.
+evdev:atkbd:dmi:*
+ KEYBOARD_KEY_38=leftmeta
+ KEYBOARD_KEY_db=leftalt
