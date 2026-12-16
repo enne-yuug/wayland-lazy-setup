@@ -6,21 +6,53 @@
 # /usr/local/bin/wayland-lazy-setup-splash (wayland-lazy-setup.cred, a tar),
 # and systemd's boot stub hands it over in /.extra/credentials. Without it,
 # or if it's damaged, the one built into the theme shows. Which one it was
-# goes to /run/wayland-lazy-setup/wallpaper, for the desktop.
+# goes to /run/wayland-lazy-setup, for the desktop: its name (wallpaper), and
+# the picture on the screen when dwl takes over (background.png, front.png, and
+# the clock's pictures, with their places in "clock").
+
+# wls_clock [DIR]: plymouth has no clock, so tell it the time. With DIR, also
+# leave the same clock there for dwl: the pictures, and a list of them, "FILE X
+# Y", with their centres from the screen's. The places are the theme's script's
+# (show_time, show_date): change them together
+wls_clock() {
+	local dir=$1 theme=/usr/share/plymouth/themes/wayland-lazy-setup
+	local time x c w n start=0
+	set -- $(LC_ALL=C date '+%H:%M %A %-d %B')
+	[ $# = 4 ] || return 0
+	plymouth update --status="clock|$1|$2 $3 $4"
+	[ -n "$dir" ] || return 0
+	time=$1
+	shift
+	{
+		for x in -106 -53 0 53 106; do
+			c=${time%"${time#?}"}
+			time=${time#?}
+			[ "$c" = : ] && c=colon
+			echo "digit-$c.png $x -137"
+		done
+		n=$((${#1} + ${#2} + ${#3} + 2))
+		for w in "$@"; do
+			echo "word-$w.png $(((2 * start + ${#w} - n) * 4)) -199"
+			start=$((start + ${#w} + 1))
+		done
+	} >"$dir/clock"
+	while read -r c x n; do
+		cp "$theme/$c" "$dir/"
+	done <"$dir/clock"
+}
 
 run_hook() {
 	local theme=/usr/share/plymouth/themes/wayland-lazy-setup new=/tmp/wls-splash f ok=1
 	mkdir -p "$new" /run/wayland-lazy-setup
 	if tar -xf /.extra/credentials/wayland-lazy-setup.cred -C "$new" 2>/dev/null; then
-		for f in background.png panel.png wallpaper; do
+		for f in background.png panel.png front.png wallpaper; do
 			[ -f "$new/$f" ] && [ -s "$new/$f" ] || ok=0
 		done
-		[ "$ok" = 1 ] && cp "$new/background.png" "$new/panel.png" "$new/wallpaper" "$theme/"
+		[ "$ok" = 1 ] && cp "$new/background.png" "$new/panel.png" "$new/front.png" "$new/wallpaper" "$theme/"
 	fi
 	rm -rf "$new"
-	cp "$theme/wallpaper" /run/wayland-lazy-setup/wallpaper 2>/dev/null
+	cp "$theme/wallpaper" "$theme/background.png" "$theme/front.png" /run/wayland-lazy-setup/ 2>/dev/null
 
-	# the clock: plymouth has none, so tell it the time
 	(
 		n=0
 		until plymouth --ping 2>/dev/null; do
@@ -29,15 +61,20 @@ run_hook() {
 			sleep 0.1
 		done
 		while plymouth --ping 2>/dev/null; do
-			plymouth update --status="clock|$(date '+%H:%M|%A %-d %B')"
+			wls_clock
 			sleep 1
 		done
 	) </dev/null >/dev/null 2>&1 &
-	wls_clock=$!
+	wls_clock_pid=$!
 }
 
 run_latehook() {
-	[ -n "$wls_clock" ] && kill "$wls_clock" 2>/dev/null
+	# the clock stops here, and dwl gets it as it stands
+	if [ -n "$wls_clock_pid" ]; then
+		kill "$wls_clock_pid" 2>/dev/null
+		wait "$wls_clock_pid" 2>/dev/null
+		plymouth --ping 2>/dev/null && wls_clock /run/wayland-lazy-setup 2>/dev/null
+	fi
 	# plymouth's own hook still says /new_root, where mkinitcpio used to
 	# mount the root
 	plymouth update-root-fs --new-root-dir=/sysroot 2>/dev/null

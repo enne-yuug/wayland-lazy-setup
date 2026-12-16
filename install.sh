@@ -668,9 +668,10 @@ enable_network() {
 }
 
 # setup_greeter: the login screen on tty1, in place of tty1's login prompt.
-# At boot greetd skips it: it starts the target user's desktop, locked, and the
-# lock screen is the login screen (greeter/greetd.toml). The login screen
-# comes up after logging out. It's
+# At boot greetd skips it and starts the target user's desktop: the disk
+# password was the login, or without one it starts at the lock screen
+# (greeter/greetd.toml, dwl-session). The login screen comes up after logging
+# out. It's
 # made to look like the lock screen: greetd runs nwg-hello in labwc
 # (greeter/: wayland-lazy-setup-greeter, its layout, style and configs) over
 # a random wallpaper, which the desktop then keeps (~/.local/bin/wallpaper).
@@ -696,7 +697,7 @@ setup_greeter() {
 	tmp=$(mktemp)
 	sed "s/@user@/$TARGET_USER/" "$REPO/greeter/greetd.toml" >"$tmp"
 	if ! cmp -s "$tmp" "$ROOT/etc/greetd/config.toml"; then
-		info "  /etc/greetd/config.toml (at boot: $TARGET_USER, at the lock screen)"
+		info "  /etc/greetd/config.toml (at boot: straight to $TARGET_USER's desktop)"
 		as_root install -D -m 644 "$tmp" "$ROOT/etc/greetd/config.toml"
 	fi
 	rm -f "$tmp"
@@ -869,7 +870,8 @@ skip_boot_menu() {
 
 # setup_splash: the disk password screen (splash/): plymouth, with a theme
 # that looks like the lock screen, asks for the LUKS password instead of the
-# text console. Only where archinstall set up LUKS with mkinitcpio's busybox
+# text console, and its picture stays up until the desktop is there
+# (wayland-lazy-setup-handover). Only where archinstall set up LUKS with mkinitcpio's busybox
 # "encrypt" hook and a unified kernel image; anything else is left alone.
 #
 # This changes how the machine boots, so the way it booted before stays as a
@@ -927,7 +929,10 @@ setup_splash() {
 644 plymouthd.conf                   /etc/plymouth/plymouthd.conf
 644 initcpio-install                 /etc/initcpio/install/wayland-lazy-setup-splash
 644 initcpio-hook                    /etc/initcpio/hooks/wayland-lazy-setup-splash
+755 wayland-lazy-setup-handover      /usr/local/bin/wayland-lazy-setup-handover
+644 plymouth-start.conf              /etc/systemd/system/plymouth-start.service.d/wayland-lazy-setup.conf
 644 plymouth-quit.conf               /etc/systemd/system/plymouth-quit.service.d/wayland-lazy-setup.conf
+644 plymouth-quit-wait.conf          /etc/systemd/system/plymouth-quit-wait.service.d/wayland-lazy-setup.conf
 644 wayland-lazy-setup-splash.service  /etc/systemd/system/wayland-lazy-setup-splash.service
 644 wayland-lazy-setup-splash.timer    /etc/systemd/system/wayland-lazy-setup-splash.timer
 644 wayland-lazy-setup-splash.path     /etc/systemd/system/wayland-lazy-setup-splash.path
@@ -1076,7 +1081,7 @@ main() {
 
 	step "Done"
 	if [[ -z $ROOT ]]; then
-		info "Reboot: the lock screen comes up (after the disk password screen, if the disk is encrypted)."
+		info "Reboot: the desktop comes up by itself, after the disk password (or the lock screen, without one)."
 		info "Super+Return terminal, Super+Space rofi, Super+B Firefox, Super+E files,"
 		info "Super+Shift+Q leaves dwl."
 		# a reader with no finger enrolled yet (no reader: fprintd-list fails)

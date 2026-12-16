@@ -44,8 +44,11 @@ shade() {
 	magick "xc:#$1" -modulate "$2,$2" -depth 8 -format '#%[hex:u.p{0,0}]' info:
 }
 
-# picture DIR NAME: background.png, panel.png and wallpaper in DIR, for the
-# cached wallpaper NAME (none: plain)
+# picture DIR NAME: background.png, panel.png, front.png and wallpaper in DIR,
+# for the cached wallpaper NAME (none: plain). front.png is the panel and the
+# words on it while unlocking, as the theme's script places them: what dwl
+# shows first, over the background (25-boot-cover.diff). The clock isn't in
+# it: that's the initramfs hook's
 picture() {
 	bg=272822
 	if [ -n "$2" ] && read -r bg <"$walls/colors/$2" &&
@@ -59,6 +62,10 @@ picture() {
 	sed -e "s/@bg@/#$bg/g" -e "s/@fg@/#$fg/g" \
 		-e "s/@top@/$(shade "$bg" 230)/g" -e "s/@low@/$(shade "$bg" 70)/g" \
 		"$share/panel.svg" | rsvg-convert -o "$1/panel.png"
+	words "$1/locked.png" 160 40 13 3 "$fg" 0.75 normal Locked
+	words "$1/unlocking.png" 240 36 13 0 "$fg" 0.5 normal Unlocking…
+	magick "$1/panel.png" -gravity center "$1/locked.png" -geometry +0+114 -composite \
+		"$1/unlocking.png" -geometry +0+164 -composite -strip "png32:$1/front.png"
 	printf '%s\n' "$2" >"$1/wallpaper"
 }
 
@@ -89,9 +96,14 @@ if [ "${1-}" = render ]; then
 			words "$2/digit-$i.png" 92 130 88 0 "$fg" 1 bold "$i"
 		done
 		words "$2/digit-colon.png" 92 130 88 0 "$fg" 1 bold :
-		words "$2/locked.png" 160 40 13 3 "$fg" 0.75 normal Locked
+		# the date's words, in English like the initramfs's date. 0.2 makes
+		# a letter 8 pixels wide, so they line up on whole pixels
+		for i in Monday Tuesday Wednesday Thursday Friday Saturday Sunday \
+			January February March April May June July August September \
+			October November December $(seq 31); do
+			words "$2/word-$i.png" 120 40 13 0.2 "$fg" 0.85 normal "$i"
+		done
 		words "$2/password.png" 240 36 13 0 "$fg" 0.5 normal Password
-		words "$2/unlocking.png" 240 36 13 0 "$fg" 0.5 normal Unlocking…
 		words "$2/wrong.png" 240 36 13 0 F92672 1 bold 'Wrong password'
 		words "$2/caps.png" 240 36 13 0 E6DB74 1 normal 'Caps Lock is on'
 		printf '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><circle cx="5" cy="5" r="3.5" fill="#%s"/></svg>' "$fg" |
@@ -122,6 +134,7 @@ fi
 
 if [ "$1" = theme ]; then
 	mkdir -p "$theme"
+	rm -f "$theme"/*.png
 	install -m 644 "$tmp"/out/*.png "$tmp/out/wallpaper" "$theme/"
 	exit
 fi
@@ -130,7 +143,7 @@ fi
 # moved into place, so it's never half there
 UKIS=
 [ -r "${SPLASH_CONF:-/etc/wayland-lazy-setup/splash.conf}" ] && . "${SPLASH_CONF:-/etc/wayland-lazy-setup/splash.conf}"
-tar -C "$tmp/out" --owner=0 --group=0 -cf "$tmp/cred" background.png panel.png wallpaper
+tar -C "$tmp/out" --owner=0 --group=0 -cf "$tmp/cred" background.png panel.png front.png wallpaper
 for uki in $UKIS; do
 	[ -f "$uki" ] || continue
 	mkdir -p "$uki.extra.d"

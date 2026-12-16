@@ -12,11 +12,11 @@ vt = 1
 command = "/usr/local/bin/wayland-lazy-setup-greeter"
 user = "greeter"
 
-# At boot, straight into the desktop as this user, with no login screen: dwl
-# starts locked (DWL_START_LOCKED, ~/.local/bin/dwl-session), so the lock
-# screen is the login screen. Once per boot: after logging out, or if dwl
-# crashes, the login screen above comes up. The command is the "dwl"
-# session's, with what nwg-hello sets. install.sh fills in the user.
+# At boot, straight into the desktop as this user, with no login screen: the
+# disk password was the login. On a disk without one, it comes up locked
+# (DWL_AT_BOOT, ~/.local/bin/dwl-session). Once per boot: after logging out,
+# or if dwl crashes, the login screen above comes up. The command is the
+# "dwl" session's, with what nwg-hello sets. install.sh fills in the user.
 [initial_session]
-command = "env DWL_START_LOCKED=1 XDG_SESSION_TYPE=wayland XDG_SESSION_DESKTOP=dwl zsh -l -c dwl-session"
+command = "env DWL_AT_BOOT=1 XDG_SESSION_TYPE=wayland XDG_SESSION_DESKTOP=dwl zsh -l -c dwl-session"
 user = "@user@"

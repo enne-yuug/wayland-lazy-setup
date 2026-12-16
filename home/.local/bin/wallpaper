@@ -256,7 +256,7 @@ greeter() {
 # boot: the image the disk password screen showed, when this is the session
 # that started by itself after it
 boot() {
-	[ -n "${DWL_START_LOCKED-}" ] && [ -r "$booted" ] && read -r b <"$booted" || return 1
+	[ -n "${DWL_AT_BOOT-}" ] && [ -r "$booted" ] && read -r b <"$booted" || return 1
 	[ -n "$b" ] && [ -r "$walls/${b##*/}" ] && readlink -f "$walls/${b##*/}"
 }
 

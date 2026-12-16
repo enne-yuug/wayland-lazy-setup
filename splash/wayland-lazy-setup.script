@@ -1,13 +1,16 @@
 # wayland-lazy-setup: the disk password screen, made to look like the lock
-# screen that follows it (home/.config/hyprlock/hyprlock.conf; change them
-# together): the date and the time, a padlock in a raised disc with "Locked"
-# under it, and the password field, over a blurred wallpaper.
+# screen (home/.config/hyprlock/hyprlock.conf; change them together): the date
+# and the time, a padlock in a raised disc with "Locked" under it, and the
+# password field, over a blurred wallpaper. Its last picture, with
+# "Unlocking…" in the field, is also dwl's first (25-boot-cover.diff): the
+# generator below puts that one together as front.png, and our initramfs hook
+# lists the clock's pictures for it, so the places here and there go together
+# too.
 #
 # The pictures are made by /usr/local/bin/wayland-lazy-setup-splash:
 # background.png and panel.png (the disc and the field) per wallpaper, the
 # words and the clock's digits once. Plymouth has no clock: the time and date
-# come in as status updates, "clock|14:36|Wednesday 16 December", from our
-# initramfs hook.
+# come in as status updates, "clock|14:36|Wednesday 16 December", from the hook.
 
 Window.SetBackgroundTopColor(0, 0, 0);
 Window.SetBackgroundBottomColor(0, 0, 0);
@@ -38,15 +41,43 @@ locked_sprite = Sprite();
 place(locked_sprite, Image("locked.png"), 0, 114, 2);
 
 # --- the clock
-for (i = 0; i < 10; i++)
-	digit[i] = Image("digit-" + i + ".png");
-colon = Image("digit-colon.png");
 for (i = 0; i < 5; i++)
 	clock_sprite[i] = Sprite();
-date_sprite = Sprite();
-date_shadow = Sprite();
+for (i = 0; i < 3; i++)
+	date_sprite[i] = Sprite();
 shown_time = "";
 shown_date = "";
+
+fun show_time(time)
+{
+	for (i = 0; i < 5; i++)
+	{
+		name = time.CharAt(i);
+		if (name == ":")
+			name = "colon";
+		# 53 pixels: the width of a digit at this size
+		place(clock_sprite[i], Image("digit-" + name + ".png"), (i - 2) * 53, -137, 2 + i);
+	}
+}
+
+# a picture per word, as dwl has to show the very same ones. A letter is 8
+# pixels wide
+fun show_date(date)
+{
+	length = date.Length();
+	start = 0;
+	n = 0;
+	for (i = 0; i <= length; i++)
+	{
+		if ((i == length || date.CharAt(i) == " ") && n < 3)
+		{
+			place(date_sprite[n], Image("word-" + date.SubString(start, i) + ".png"),
+				(start + i - length) * 4, -199, 2);
+			n++;
+			start = i + 1;
+		}
+	}
+}
 
 fun status_callback(status)
 {
@@ -54,25 +85,16 @@ fun status_callback(status)
 	if (status.SubString(0, 6) != "clock|")
 		return;
 	time = String(status.SubString(6, 11));
-	date = status.SubString(12, 60);
+	date = String(status.SubString(12, status.Length()));
 	if (time != shown_time)
 	{
 		global.shown_time = time;
-		for (i = 0; i < 5; i++)
-		{
-			image = colon;
-			for (n = 0; n < 10; n++)
-				if (time.CharAt(i) == "" + n)
-					image = digit[n];
-			# 52.8 pixels: the width of a digit at this size
-			place(clock_sprite[i], image, (i - 2) * 52.8, -137, 2);
-		}
+		show_time(time);
 	}
 	if (date != shown_date)
 	{
 		global.shown_date = date;
-		place(date_shadow, Image.Text(date, 0, 0, 0, 0.5, "GoMono Nerd Font 13"), 0, -198, 2);
-		place(date_sprite, Image.Text(date, 0.973, 0.973, 0.949, 0.85, "GoMono Nerd Font 13"), 0, -199, 3);
+		show_date(date);
 	}
 }
 Plymouth.SetUpdateStatusFunction(status_callback);

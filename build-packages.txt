@@ -13,5 +13,6 @@ libinput
 libxkbcommon
 pixman
 fcft
+libpng              # 25-boot-cover.diff
 tllist              # fcft's headers
 libdrm

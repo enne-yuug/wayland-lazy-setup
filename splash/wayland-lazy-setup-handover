@@ -1,0 +1,68 @@
+#!/bin/sh
+# wayland-lazy-setup-handover: from the disk password screen to the desktop
+# with no black in between. /usr/local/bin, from wayland-lazy-setup (splash/).
+#
+#   wayland-lazy-setup-handover serve     root, in plymouth-quit.service's
+#                                         place: runs all the way through
+#   wayland-lazy-setup-handover starting  whoever is about to take the screen
+#                                         (dwl-session, the login screen):
+#                                         returns once it's free to take
+#   wayland-lazy-setup-handover drawn     it has drawn its first picture
+#
+# Plymouth's picture is on the screen only for as long as plymouthd runs, so
+# it has to stay until dwl has drawn its own (which is the same picture:
+# $DWL_COVER, 25-boot-cover.diff). Only one program can drive the screen, so
+# plymouth lets go of it ("deactivate") just before dwl starts, its picture
+# staying up. And greetd puts the console in text mode before that, at which
+# the kernel would show the text console whatever else is on the screen: the
+# console is taken off the screen meanwhile, and put back after.
+#
+# Nobody waits forever: if dwl doesn't turn up, plymouth goes and the text
+# console is back after the timeouts below.
+
+dir=/run/wayland-lazy-setup/handover
+
+# tell NAME: the other side waits for it in `hear NAME`
+tell() {
+	timeout 2 sh -c 'echo >"$1"' sh "$dir/$1" 2>/dev/null
+}
+hear() {
+	timeout "$2" cat "$dir/$1" >/dev/null 2>&1
+}
+
+# console 0|1: the text console off or on the screen
+console() {
+	for vt in /sys/class/vtconsole/vtcon*; do
+		grep -q 'frame buffer' "$vt/name" 2>/dev/null && echo "$1" >"$vt/bind"
+	done
+}
+
+serve() {
+	if ! plymouth --ping 2>/dev/null; then # no picture to hand over
+		systemd-notify --ready
+		return 0
+	fi
+	retain=
+	trap 'plymouth quit $retain; console 1; rm -rf "$dir"' EXIT
+	trap 'exit 1' INT TERM HUP
+	rm -rf "$dir"
+	mkdir -p "$dir" && mkfifo -m 666 "$dir/starting" "$dir/go" "$dir/drawn" || return 1
+	console 0
+	systemd-notify --ready # greetd may start
+	hear starting 15 || { echo "nothing took over the screen"; return 1; }
+	plymouth deactivate
+	tell go
+	hear drawn 15 || { echo "nothing was drawn"; return 1; }
+	retain=--retain-splash
+	echo "handed over"
+}
+
+case ${1-} in
+serve) serve ;;
+starting) [ ! -p "$dir/starting" ] || { tell starting && hear go 5; } || true ;;
+drawn) [ ! -p "$dir/drawn" ] || tell drawn || true ;;
+*)
+	sed -n '2,12s/^# \{0,1\}//p' "$0"
+	exit 1
+	;;
+esac

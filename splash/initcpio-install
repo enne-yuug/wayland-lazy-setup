@@ -1,7 +1,7 @@
 #!/bin/bash
 # /etc/initcpio/install/wayland-lazy-setup-splash, from wayland-lazy-setup
-# (splash/): see the hook of the same name. The theme's files and font come
-# with the plymouth hook; this adds date and the time zone, for the clock.
+# (splash/): see the hook of the same name. The theme's files come with the
+# plymouth hook; this adds date and the time zone, for the clock.
 
 build() {
 	add_binary date # mkinitcpio's busybox has none

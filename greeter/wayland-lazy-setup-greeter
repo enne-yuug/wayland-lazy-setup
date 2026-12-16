@@ -78,4 +78,9 @@ log=$run/greeter.log
 [ -f "$log" ] && mv -f "$log" "$log.old"
 exec >"$log" 2>&1
 
+# at boot (only if the desktop didn't start by itself): have the disk password
+# screen let go of the display
+handover=/usr/local/bin/wayland-lazy-setup-handover
+[ -x "$handover" ] && "$handover" starting
+
 exec labwc -C "$conf/labwc" -S "nwg-hello -s '$run/style.css'"

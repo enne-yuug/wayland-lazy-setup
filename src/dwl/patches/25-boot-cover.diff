@@ -1,0 +1,470 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Wed, 16 Dec 2026 16:00:00 +0000
+Subject: [PATCH 25/25] boot-cover: start with the picture already on the screen
+
+$DWL_COVER names a directory with background.png (fills the screen, its
+edges cropped), front.png (over the centre, at its own size) and clock (a list
+of pictures and their places: the time and date): the disk password screen's
+last picture. dwl's very first frame, the one that turns
+the monitor on, is that picture, so starting dwl changes nothing to see. It
+stays on top until the wallpaper is there (8 seconds at most) and then
+slides up and away like the lock screen (24-lock-slide.diff). It isn't a
+lock: keys work all along.
+
+That first commit also leaves the monitor's "max bpc" as it is, where wlroots
+would set it to 8: the kernel turns the monitor off and on for any change to
+it, which was 2.5 seconds of black on the T14's panel, though the mode was
+already the right one. dwl has its own drmModeAtomicAddProperty for that,
+which wlroots calls in place of libdrm's, and which passes everything else on.
+---
+diff --git a/Makefile b/Makefile
+index aaae79a..fd55211 100644
+--- a/Makefile
++++ b/Makefile
+@@ -12,7 +12,7 @@ DWLDEVCFLAGS = -g -Wpedantic -Wall -Wextra -Wdeclaration-after-statement \
+ 	-Wfloat-conversion
+ 
+ # CFLAGS / LDFLAGS
+-PKGS      = wayland-server xkbcommon libinput libudev pixman-1 fcft $(XLIBS)
++PKGS      = wayland-server xkbcommon libinput libudev pixman-1 fcft libpng libdrm $(XLIBS)
+ DWLCFLAGS = `$(PKG_CONFIG) --cflags $(PKGS)` $(WLR_INCS) $(FX_INCS) $(DWLCPPFLAGS) $(DWLDEVCFLAGS) $(CFLAGS)
+ LDLIBS    = `$(PKG_CONFIG) --libs $(PKGS)` $(FX_LIBS) $(WLR_LIBS) -lm $(LIBS)
+ 
+diff --git a/dwl.c b/dwl.c
+index 7788bb8..215b28a 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -2,6 +2,7 @@
+  * See LICENSE file for copyright and license details.
+  */
+ #include <ctype.h>
++#include <dlfcn.h>
+ #include <errno.h>
+ #include <getopt.h>
+ #include <libdrm/drm_fourcc.h>
+@@ -9,6 +10,7 @@
+ #include <limits.h>
+ #include <linux/input-event-codes.h>
+ #include <math.h>
++#include <png.h>
+ #include <scenefx/render/fx_renderer/fx_renderer.h>
+ #include <scenefx/types/fx/clipped_region.h>
+ #include <scenefx/types/wlr_scene.h>
+@@ -22,6 +24,7 @@
+ #include <unistd.h>
+ #include <wayland-server-core.h>
+ #include <wlr/backend.h>
++#include <wlr/backend/drm.h>
+ #include <wlr/backend/libinput.h>
+ #include <wlr/interfaces/wlr_buffer.h>
+ #include <wlr/render/allocator.h>
+@@ -75,6 +78,8 @@
+ #include <wlr/types/wlr_xdg_shell.h>
+ #include <wlr/util/log.h>
+ #include <wlr/util/region.h>
++#include <xf86drm.h>
++#include <xf86drmMode.h>
+ #include <xkbcommon/xkbcommon.h>
+ #ifdef XWAYLAND
+ #include <wlr/xwayland.h>
+@@ -260,6 +265,7 @@ struct Monitor {
+ 	struct {
+ 		struct wlr_scene_buffer *node; /* NULL when nothing slides */
+ 		struct wlr_fbox src; /* the part of its buffer shown at rest */
++		int hold; /* stays put for now: the cover, see coverup() */
+ 		double t; /* progress, 0 to 1 */
+ 		struct timespec last;
+ 	} slide; /* the lock screen on its way out, see slidelock() */
+@@ -381,6 +387,13 @@ static void createkeyboard(struct wlr_keyboard *keyboard);
+ static KeyboardGroup *createkeyboardgroup(void);
+ static void createlayersurface(struct wl_listener *listener, void *data);
+ static void createlocksurface(struct wl_listener *listener, void *data);
++static void coverbpc(struct wlr_output *output);
++static Buffer *coverbuffer(int width, int height);
++static int coverlift(void *data);
++static void coverclock(Buffer *buf);
++static int coverpaint(Buffer *buf, const char *name, int fill, int x, int y);
++static int coverstate(Monitor *m, struct wlr_output_state *state, Buffer *buf);
++static void coverup(Monitor *m, Buffer *buf);
+ static void createmon(struct wl_listener *listener, void *data);
+ static void createnotify(struct wl_listener *listener, void *data);
+ static void createpointer(struct wlr_pointer *pointer);
+@@ -517,6 +530,12 @@ static int locked;
+ static Client *focused_client;
+ static struct wl_display *dpy;
+ static struct wl_event_loop *event_loop;
++static char *cover; /* the directory of the cover's pictures, see coverup() */
++static struct wl_event_source *cover_timer;
++static struct {
++	uint32_t conn, prop; /* 0 when there's nothing to keep */
++	uint64_t value;
++} keepbpc; /* a connector's "max bpc" to leave alone, see coverbpc() */
+ static struct wlr_backend *backend;
+ static struct wlr_scene *scene;
+ static struct wlr_scene_tree *layers[NUM_LAYERS];
+@@ -1352,6 +1371,9 @@ cleanup(void)
+ 	char **name;
+ 
+ 	cleanuplisteners();
++	if (cover_timer)
++		wl_event_source_remove(cover_timer);
++	free(cover);
+ #ifdef XWAYLAND
+ 	wlr_xwayland_destroy(xwayland);
+ 	xwayland = NULL;
+@@ -1547,6 +1569,9 @@ commitlayersurfacenotify(struct wl_listener *listener, void *data)
+ 		return;
+ 	l->mapped = layer_surface->surface->mapped;
+ 	wlr_scene_node_set_enabled(&l->scene->node, l->mapped);
++	/* The wallpaper is there: that's the desktop ready to be seen */
++	if (l->mapped && scene_layer == layers[LyrBg])
++		coverlift(l->mon);
+ 
+ 	if (scene_layer != l->scene->node.parent) {
+ 		wlr_scene_node_reparent(&l->scene->node, scene_layer);
+@@ -1794,6 +1819,231 @@ createlocksurface(struct wl_listener *listener, void *data)
+ 		client_notify_enter(lock_surface->surface, wlr_seat_get_keyboard(seat));
+ }
+ 
++void
++coverbpc(struct wlr_output *output)
++{
++	/* wlroots sets the connector's "max bpc" to 8 whenever it sets a mode.
++	 * The kernel starts it at the highest there is, and any change to it makes
++	 * the kernel turn the monitor off and on again (2.5 s on a laptop panel),
++	 * even when the mode is the one already set and the panel only takes 8.
++	 * So note the value it has, for drmModeAtomicAddProperty() below to keep
++	 * in the first commit. */
++	drmModeObjectProperties *props;
++	drmModePropertyRes *prop;
++	uint32_t i, id;
++	int fd;
++
++	if (!wlr_output_is_drm(output)
++			|| (fd = wlr_backend_get_drm_fd(output->backend)) < 0)
++		return;
++	id = wlr_drm_connector_get_id(output);
++	if (!(props = drmModeObjectGetProperties(fd, id, DRM_MODE_OBJECT_CONNECTOR)))
++		return;
++	for (i = 0; i < props->count_props && !keepbpc.prop; i++) {
++		if (!(prop = drmModeGetProperty(fd, props->props[i])))
++			continue;
++		if (!strcmp(prop->name, "max bpc")) {
++			keepbpc.conn = id;
++			keepbpc.prop = prop->prop_id;
++			keepbpc.value = props->prop_values[i];
++			wlr_log(WLR_DEBUG, "cover: keeping max bpc %d on %s",
++					(int)keepbpc.value, output->name);
++		}
++		drmModeFreeProperty(prop);
++	}
++	drmModeFreeObjectProperties(props);
++}
++
++void
++coverclock(Buffer *buf)
++{
++	/* The clock as it stood when the disk was unlocked: the file "clock" has a
++	 * line "FILE X Y" for each of its pictures, X and Y being the picture's
++	 * centre from the screen's. Without it, there's just no clock */
++	char path[PATH_MAX], name[64];
++	int x, y;
++	FILE *f;
++
++	snprintf(path, sizeof(path), "%s/clock", cover);
++	if (!(f = fopen(path, "r")))
++		return;
++	while (fscanf(f, "%63s %d %d", name, &x, &y) == 3)
++		coverpaint(buf, name, 0, x, y);
++	fclose(f);
++}
++
++Buffer *
++coverbuffer(int width, int height)
++{
++	/* The cover for a screen of that many pixels: background.png filling it,
++	 * its edges cropped, with front.png over its centre at its own size, and
++	 * the clock */
++	Buffer *buf;
++
++	if (width <= 0 || height <= 0)
++		return NULL;
++	buf = ecalloc(1, sizeof(Buffer) + (size_t)width * 4 * height);
++	buf->image = drwl_image_create(NULL, width, height, buf->data);
++	wlr_buffer_init(&buf->base, &buffer_impl, width, height);
++	if (buf->image && coverpaint(buf, "background.png", 1, 0, 0)
++			&& coverpaint(buf, "front.png", 0, 0, 0)) {
++		coverclock(buf);
++		return buf;
++	}
++	wlr_buffer_drop(&buf->base);
++	return NULL;
++}
++
++int
++coverlift(void *data)
++{
++	/* Slide the cover away: off one monitor, whose wallpaper is there, or
++	 * off all of them (the timer: it took too long) */
++	Monitor *m, *only = data;
++
++	if (!cover)
++		return 0;
++	wl_list_for_each(m, &mons, link) {
++		if ((only && m != only) || !m->slide.node || !m->slide.hold)
++			continue;
++		m->slide.hold = 0;
++		wlr_output_update_needs_frame(m->wlr_output);
++		wlr_output_schedule_frame(m->wlr_output);
++	}
++	wl_list_for_each(m, &mons, link)
++		if (m->slide.node && m->slide.hold)
++			return 0;
++	/* That was the last one, and it's for starting up only */
++	wl_event_source_remove(cover_timer);
++	cover_timer = NULL;
++	free(cover);
++	cover = NULL;
++	wlr_cursor_set_xcursor(cursor, cursor_mgr, "default");
++	return 0;
++}
++
++int
++coverpaint(Buffer *buf, const char *name, int fill, int x, int y)
++{
++	/* Fill the cover with a picture, or put it X, Y off the centre */
++	char path[PATH_MAX];
++	int w, h, ok = 0;
++	double scale;
++	uint32_t *data = NULL, a, i, px;
++	pixman_image_t *src = NULL;
++	pixman_transform_t tr;
++	png_image png = { .version = PNG_IMAGE_VERSION };
++
++	snprintf(path, sizeof(path), "%s/%s", cover, name);
++	if (!png_image_begin_read_from_file(&png, path))
++		goto end;
++	png.format = PNG_FORMAT_BGRA;
++	if (png.width > 8192 || png.height > 8192)
++		goto end;
++	data = ecalloc((size_t)png.width * png.height, 4);
++	if (!png_image_finish_read(&png, NULL, data, 0, NULL))
++		goto end;
++	w = (int)png.width;
++	h = (int)png.height;
++	for (i = 0; i < png.width * png.height; i++) { /* pixman's is premultiplied */
++		px = data[i];
++		a = px >> 24;
++		data[i] = a << 24 | ((px >> 16 & 0xff) * a + 127) / 255 << 16
++				| ((px >> 8 & 0xff) * a + 127) / 255 << 8
++				| ((px & 0xff) * a + 127) / 255;
++	}
++	if (!(src = pixman_image_create_bits(PIXMAN_a8r8g8b8, w, h, data, w * 4)))
++		goto end;
++	if (fill) {
++		scale = MIN((double)w / buf->base.width, (double)h / buf->base.height);
++		pixman_transform_init_scale(&tr, pixman_double_to_fixed(scale),
++				pixman_double_to_fixed(scale));
++		tr.matrix[0][2] = pixman_double_to_fixed((w - scale * buf->base.width) / 2);
++		tr.matrix[1][2] = pixman_double_to_fixed((h - scale * buf->base.height) / 2);
++		pixman_image_set_transform(src, &tr);
++		pixman_image_set_filter(src, PIXMAN_FILTER_BILINEAR, NULL, 0);
++		pixman_image_set_repeat(src, PIXMAN_REPEAT_PAD);
++		pixman_image_composite32(PIXMAN_OP_SRC, src, NULL, buf->image,
++				0, 0, 0, 0, 0, 0, buf->base.width, buf->base.height);
++	} else {
++		pixman_image_composite32(PIXMAN_OP_OVER, src, NULL, buf->image,
++				0, 0, 0, 0, (buf->base.width - w) / 2 + x,
++				(buf->base.height - h) / 2 + y, w, h);
++	}
++	ok = 1;
++end:
++	if (!ok)
++		wlr_log(WLR_ERROR, "cover: can't show %s: %s", path, png.message);
++	png_image_free(&png);
++	if (src)
++		pixman_image_unref(src);
++	free(data);
++	return ok;
++}
++
++int
++coverstate(Monitor *m, struct wlr_output_state *state, Buffer *buf)
++{
++	/* Put the cover in the very first frame, the one that turns the monitor
++	 * on: that would be a black one otherwise */
++	struct wlr_render_pass *pass;
++	struct wlr_texture *texture;
++
++	if (!state->mode /* a nested or headless one: wlroots would crash */
++			|| state->transform != WL_OUTPUT_TRANSFORM_NORMAL
++			|| !(texture = wlr_texture_from_buffer(drw, &buf->base)))
++		return 0;
++	if ((pass = wlr_output_begin_render_pass(m->wlr_output, state, NULL))) {
++		wlr_render_pass_add_texture(pass, &(struct wlr_render_texture_options){
++				.texture = texture, .blend_mode = WLR_RENDER_BLEND_MODE_NONE });
++		wlr_render_pass_submit(pass);
++	}
++	wlr_texture_destroy(texture);
++	return pass != NULL;
++}
++
++void
++coverup(Monitor *m, Buffer *buf)
++{
++	/* $DWL_COVER, a directory with background.png, front.png and clock: the picture
++	 * already on the screen when dwl starts (the disk password screen's). dwl
++	 * starts with the same one, so nothing changes, keeps it over everything
++	 * while the desktop gets ready, and then slides it away like the lock
++	 * screen. It isn't a lock: every key works. */
++	slidestop(m);
++	if ((m->slide.node = wlr_scene_buffer_create(layers[LyrBlock], &buf->base))) {
++		m->slide.src = (struct wlr_fbox){ .width = buf->base.width, .height = buf->base.height };
++		wlr_scene_buffer_set_source_box(m->slide.node, &m->slide.src);
++		wlr_scene_buffer_set_dest_size(m->slide.node, m->m.width, m->m.height);
++		wlr_scene_node_set_position(&m->slide.node->node, m->m.x, m->m.y);
++		m->slide.t = 0;
++		m->slide.hold = 1;
++		m->slide.last = (struct timespec){0};
++	}
++	wlr_buffer_drop(&buf->base); /* the scene has it now */
++}
++
++int
++drmModeAtomicAddProperty(drmModeAtomicReqPtr req, uint32_t object_id,
++		uint32_t property_id, uint64_t value)
++{
++	/* libdrm's function, which wlroots calls: the program's own comes first.
++	 * The same but for the one value coverbpc() keeps. */
++	static int (*add)(drmModeAtomicReqPtr, uint32_t, uint32_t, uint64_t);
++	void *lib;
++
++	if (!add) {
++		if (!(lib = dlopen("libdrm.so.2", RTLD_LAZY)))
++			die("dlopen libdrm: %s", dlerror());
++		*(void **)&add = dlsym(lib, "drmModeAtomicAddProperty");
++		if (!add)
++			die("libdrm: no drmModeAtomicAddProperty");
++	}
++	if (keepbpc.prop && object_id == keepbpc.conn && property_id == keepbpc.prop)
++		value = keepbpc.value;
++	return add(req, object_id, property_id, value);
++}
++
+ void
+ createmon(struct wl_listener *listener, void *data)
+ {
+@@ -1803,6 +2053,7 @@ createmon(struct wl_listener *listener, void *data)
+ 	const MonitorRule *r;
+ 	size_t i;
+ 	struct wlr_output_state state;
++	Buffer *buf = NULL;
+ 	Monitor *m;
+ 
+ 	if (!wlr_output_init_render(wlr_output, alloc, drw))
+@@ -1846,8 +2097,21 @@ createmon(struct wl_listener *listener, void *data)
+ 	if (!monoff(wlr_output)) {
+ 		wlr_output_state_set_mode(&state, wlr_output_preferred_mode(wlr_output));
+ 		wlr_output_state_set_enabled(&state, 1);
+-	}
+-	wlr_output_commit_state(wlr_output, &state);
++		if (cover && (buf = coverbuffer(
++				state.mode ? state.mode->width : wlr_output->width,
++				state.mode ? state.mode->height : wlr_output->height)))
++			coverstate(m, &state, buf);
++		if (buf)
++			coverbpc(wlr_output);
++	}
++	if (!wlr_output_commit_state(wlr_output, &state)
++			&& state.committed & WLR_OUTPUT_STATE_BUFFER) {
++		/* not with a picture, then */
++		wlr_output_state_set_buffer(&state, NULL);
++		state.committed &= ~(uint32_t)WLR_OUTPUT_STATE_BUFFER;
++		wlr_output_commit_state(wlr_output, &state);
++	}
++	keepbpc.prop = 0;
+ 	wlr_output_state_finish(&state);
+ 
+ 	/* The bar: a translucent buffer with the cached blur of the background
+@@ -1903,6 +2167,8 @@ createmon(struct wl_listener *listener, void *data)
+ 	m->scene_output = wlr_scene_output_create(scene, wlr_output);
+ 
+ 	if (!wlr_output->enabled) {
++		if (buf)
++			wlr_buffer_drop(&buf->base);
+ 		updatemons(NULL, NULL);
+ 		return;
+ 	}
+@@ -1911,6 +2177,9 @@ createmon(struct wl_listener *listener, void *data)
+ 		wlr_output_layout_add_auto(output_layout, wlr_output);
+ 	else
+ 		wlr_output_layout_add(output_layout, wlr_output, m->m.x, m->m.y);
++
++	if (buf)
++		coverup(m, buf);
+ }
+ 
+ void
+@@ -3266,7 +3535,7 @@ motionnotify(uint32_t time, struct wlr_input_device *device, double dx, double d
+ 	/* If there's no client surface under the cursor, set the cursor image to a
+ 	 * default. This is what makes the cursor image appear when you move it
+ 	 * off of a client or over its border. */
+-	if (!surface && !seat->drag)
++	if (!surface && !seat->drag && (time || !cover))
+ 		wlr_cursor_set_xcursor(cursor, cursor_mgr, "default");
+ 
+ 	pointerfocus(c, l, surface, sx, sy, time);
+@@ -3685,7 +3954,8 @@ run(char *startup_cmd)
+ 	 * initialized, as the image/coordinates are not transformed for the
+ 	 * monitor when displayed here */
+ 	wlr_cursor_warp_closest(cursor, NULL, cursor->x, cursor->y);
+-	wlr_cursor_set_xcursor(cursor, cursor_mgr, "default");
++	if (!cover) /* else coverlift() does, or moving it */
++		wlr_cursor_set_xcursor(cursor, cursor_mgr, "default");
+ 
+ 	/* Run the Wayland event loop. This does not return until you exit the
+ 	 * compositor. Starting the backend rigged up all of the necessary event
+@@ -3738,6 +4008,7 @@ slidelock(Monitor *m)
+ 	wlr_scene_buffer_set_dest_size(m->slide.node, m->m.width, m->m.height);
+ 	wlr_scene_node_set_position(&m->slide.node->node, m->m.x, m->m.y);
+ 	m->slide.t = 0;
++	m->slide.hold = 0;
+ 	m->slide.last = (struct timespec){0};
+ 	wlr_output_update_needs_frame(m->wlr_output);
+ }
+@@ -3752,7 +4023,7 @@ slidestep(Monitor *m)
+ 	double ms = 0;
+ 	int y;
+ 
+-	if (!m->slide.node)
++	if (!m->slide.node || m->slide.hold)
+ 		return;
+ 
+ 	clock_gettime(CLOCK_MONOTONIC, &now);
+@@ -3992,6 +4263,13 @@ setup(void)
+ 	dpy = wl_display_create();
+ 	wl_display_set_default_max_buffer_size(dpy, 1024 * 1024);
+ 	event_loop = wl_display_get_event_loop(dpy);
++	if (getenv("DWL_COVER") && *getenv("DWL_COVER")) {
++		cover = strdup(getenv("DWL_COVER"));
++		unsetenv("DWL_COVER");
++		/* no wallpaper after this long: show the desktop anyway */
++		cover_timer = wl_event_loop_add_timer(event_loop, coverlift, NULL);
++		wl_event_source_timer_update(cover_timer, 8000);
++	}
+ 
+ 	/* The backend is a wlroots feature which abstracts the underlying input and
+ 	 * output hardware. The autocreate option will choose the most suitable
+@@ -4813,6 +5091,11 @@ updatemons(struct wl_listener *listener, void *data)
+ 		m->w = m->m;
+ 		wlr_scene_output_set_position(m->scene_output, m->m.x, m->m.y);
+ 
++		if (m->slide.node && m->slide.hold) {
++			wlr_scene_node_set_position(&m->slide.node->node, m->m.x, m->m.y);
++			wlr_scene_buffer_set_dest_size(m->slide.node, m->m.width, m->m.height);
++		}
++
+ 		wlr_scene_node_set_position(&m->fullscreen_bg->node, m->m.x, m->m.y);
+ 		wlr_scene_rect_set_size(m->fullscreen_bg, m->m.width, m->m.height);
+ 
