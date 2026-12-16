@@ -191,6 +191,10 @@ static const double accel_speed_touchpad = 0.8;
 /* scroll distance per wheel notch or touchpad swipe: 1.0 is libinput's own,
  * which scrolled far too quickly, and 0.5 still did */
 static const double scroll_factor = 0.25;
+/* unlocked, the lock screen slides up off the screen, its blurred wallpaper
+ * with it, over the desktop (24-lock-slide.diff): how long that takes, in
+ * milliseconds. 0: it goes at once */
+static const int lock_slide_ms = 300;
 /* apps with a scroll_factor of their own, by app id (23-app-scroll.diff).
  * foot: programs that take the mouse themselves (Claude Code, nvim) get one
  * wheel click per line height scrolled, and foot's own multiplier doesn't
