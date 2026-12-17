@@ -30,7 +30,7 @@ static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You ca
 /* bar, like sketchybar/sketchybarrc */
 static const int showbar                   = 1;  /* 0 means no bar */
 static const int topbar                    = 1;  /* sketchybar position=top */
-static const int barheight                 = 32; /* sketchybar height=32 */
+static const int barheight                 = 36; /* sketchybar has 32; 4 more for the taller pills */
 static const int bar_corner_radius         = 0;  /* square, like sketchybar's full-width bar */
 /* Intone Mono (Intel One Mono) everywhere, not the Mac's GoMono: no slab
  * serifs, so it suits the round pill and well. size=10pt = 13px at 96 dpi */
@@ -77,7 +77,7 @@ static const float bar_bevel[]             = { 0.10f, 0.04f, 0.07f, 0.20f };
 /* the active workspace (and one asking for attention): a pill, as on the
  * Mac's sketchybar (patches/18-pill.diff), bar_pill_height high and
  * centred on the bar, the number plus bar_pill_padx on each side wide */
-static const int bar_pill_height           = 22;
+static const int bar_pill_height           = 26;
 static const int bar_pill_padx             = 6;
 /* the pill pressed into the bar (patches/16-inset.diff, 18-pill.diff): the
  * shadow its upper edge casts down into it, bar_inset_depth pixels deep,
@@ -97,7 +97,7 @@ static const float bar_inset[]             = { 0.45f, 0.15f, 0.50f };
  * looks like it floats), and the space inside each end; its icons (Adwaita's
  * symbolic ones, like the house: src/dwl/icons, put there by install.sh)
  * and their size in pixels */
-static const uint32_t bar_well             = 0x00000033;
+static const uint32_t bar_well             = 0x00000014;
 static const int bar_well_padx             = 11;
 /* a well pressed in: shadows as bar_inset's, but no fade at the bottom;
  * instead the bar's edge just below it, bar_well_lip high, catches the light.
