@@ -188,7 +188,7 @@ With a monitor plugged in, workspace 9 (a house on the bar) is the laptop's own 
 | Super+Shift+Q | quit dwl (back to the greeter) | added |
 | Super+Ctrl+Q | lock the screen (`~/.local/bin/lock`), like Ctrl+Cmd+Q | added |
 | Volume / mute / mic-mute / brightness keys | wpctl, brightnessctl | added |
-| Print / Shift+Print | screenshot / screenshot of a selection to `~/Pictures` | added: Cmd+Shift+3/4 |
+| Print / Shift+Print | screenshot / screenshot of a selection to `~/Pictures`. No Print key: "Screenshot" in rofi (`~/.local/bin/screenshot`) offers an area, the main screen (the external monitor), the side one (the laptop's) or both, and copies the picture to the clipboard too | added: Cmd+Shift+3/4 |
 | Ctrl+Alt+F1…F12 | switch virtual terminal | dwl default |
 | Super+left / right drag | move / resize a window (it starts floating) | dwl default |
 
@@ -288,8 +288,9 @@ machines/                   colour profiles for laptop panels, matched by EDID
 home/                       mirrors $HOME: .zprofile, .zshrc, .p10k.zsh,
                             .config/{foot,nvim,rofi,gtk-3.0,gtk-4.0,hyprlock,mako,udiskie},
                             .local/bin/{dwl-session,dwl-status,dwl-startup,wallpaper,
-                            lock,settings,displays,wifi,cache-wallpapers,artwork},
-                            .local/share/applications/{wallpaper-art,network.cycles.wdisplays}.desktop
+                            lock,settings,displays,wifi,cache-wallpapers,artwork,
+                            screenshot},
+                            .local/share/applications/{wallpaper-art,screenshot,network.cycles.wdisplays}.desktop
 wallpapers/                 the default wallpapers and credits.tsv, copied to ~/wallpapers
 splash/                     the disk password screen: plymouth theme, initramfs hook,
                             and what prepares its wallpaper

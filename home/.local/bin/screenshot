@@ -1,0 +1,85 @@
+#!/bin/sh
+# screenshot: "Screenshot" in rofi, for keyboards without a Print key: a
+# menu of an area (drag it out, Escape cancels), one screen, or both in one
+# picture. Saved to ~/Pictures and copied to the clipboard.
+#
+# The main screen is the external monitor, the side one the laptop's own.
+# With only one connected the menu has just "Whole screen".
+#
+# `screenshot area`, `main`, `side` or `screen` (all of them) takes one
+# directly.
+
+# the monitors that are on, "main NAME" or "side NAME" each: the first
+# external one is main; with none, the laptop's own is
+screens() {
+	wlr-randr | awk '
+		/^[^ ]/ { name = $1 }
+		/^  Enabled: yes/ {
+			if (name ~ /^(eDP|LVDS|DSI)/) own = name
+			else if (main == "") main = name
+			else if (other == "") other = name
+		}
+		END {
+			if (main == "") { main = own; own = "" }
+			side = own != "" ? own : other
+			if (main != "") print "main", main
+			if (side != "") print "side", side
+		}'
+}
+screens=$(screens)
+main=$(printf '%s\n' "$screens" | sed -n 's/^main //p')
+side=$(printf '%s\n' "$screens" | sed -n 's/^side //p')
+
+what=${1-}
+if [ -z "$what" ]; then
+	if [ -n "$side" ]; then
+		set -- area main side screen
+		rows='Select an area\0icon\037applets-screenshooter
+Main screen\0icon\037video-display
+Side screen\0icon\037computer-laptop
+Both screens: main and side\0icon\037preferences-desktop-display'
+	else
+		set -- area screen
+		rows='Select an area\0icon\037applets-screenshooter
+Whole screen\0icon\037video-display'
+	fi
+	row=$(printf '%b\n' "$rows" |
+		rofi -dmenu -i -no-custom -show-icons -format i -p "screenshot") || exit 0
+	case $row in [0-3]) ;; *) exit 0 ;; esac
+	shift "$row"
+	what=$1
+	sleep 0.3 # for rofi and the blur behind it to be off the screen
+fi
+
+dir=$HOME/Pictures
+file=$dir/$(date +%Y-%m-%d_%H%M%S).png
+mkdir -p "$dir" || exit 1
+
+case $what in
+area)
+	area=$(slurp) || exit 0
+	grim -g "$area" "$file"
+	;;
+main | side)
+	[ "$what" = main ] && name=$main || name=$side
+	[ -n "$name" ] || {
+		echo "screenshot: no $what screen" >&2
+		exit 1
+	}
+	grim -o "$name" "$file"
+	;;
+screen) grim "$file" ;;
+*)
+	echo "screenshot: no $what (area, main, side, screen)" >&2
+	exit 1
+	;;
+esac || {
+	notify-send -u critical "Screenshot failed"
+	exit 1
+}
+
+if wl-copy --type image/png <"$file"; then
+	notify-send -i "$file" "Screenshot copied" "~/Pictures/${file##*/}"
+else
+	notify-send -i "$file" "Screenshot saved" "~/Pictures/${file##*/}"
+fi

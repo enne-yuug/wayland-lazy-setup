@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Screenshot
+GenericName=Screen capture
+Comment=Take a picture of an area, one screen or both
+Icon=applets-screenshooter
+Exec=screenshot
+Terminal=false
+Categories=Utility;
+Keywords=screenshot;screen;capture;print;grim;snip;
