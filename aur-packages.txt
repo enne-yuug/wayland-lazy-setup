@@ -4,3 +4,4 @@
 # ./install.sh --no-aur skips them. One per line; '#' starts a comment.
 claude-code         # Claude Code, the CLI
 claude-desktop      # the Claude desktop app
+python-pywalfox     # Firefox in the wallpaper's colours (~/.local/bin/wallpaper); its add-on: firefox/policies.json

@@ -50,7 +50,7 @@ The script is safe to re-run. Every step checks first and skips what's done:
 | Step | What it does |
 |---|---|
 | packages | `pacman -Syu --needed` from `packages.txt` + `build-packages.txt` + `disk-packages.txt` (the login screen, the ISO-building tools and a couple of old ones, not on the live ISO); then `pinned-packages.txt` held back at its versions (from the Arch Linux Archive, and `IgnorePkg` in `/etc/pacman.conf`): none at the moment |
-| aur | `aur-packages.txt` (claude-code, claude-desktop) through `yay`, as you. If yay isn't installed, it's built from the AUR first. Not with `--live` or `--root`: run `./install.sh` on the installed system for these. |
+| aur | `aur-packages.txt` (claude-code, claude-desktop, python-pywalfox) through `yay`, as you. If yay isn't installed, it's built from the AUR first. Not with `--live` or `--root`: run `./install.sh` on the installed system for these. |
 | build | dwl from the pinned upstream commit in `src/<name>/PIN`, with `src/<name>/patches/*.diff` (in order) and, for dwl, `src/dwl/config.h`, installed to `/usr/local`. It rebuilds only when PIN, patches or config.h change. `display-gamma` (`src/display-gamma`, ours) into `/usr/local/bin`. powerlevel10k (AUR-only) is installed from a pinned commit to `/usr/local/share/zsh-theme-powerlevel10k`. |
 | config | Symlinks `home/` into your home: each file at the top level, each entry of `.config/`, each file of `.local/bin/` and `.local/share/applications/`. Anything already there is moved aside as `*.bak-<date>`, except broken symlinks (say into the repo's old location, after it was moved), which are just removed. Copies the default wallpapers (`wallpapers/`) into `~/wallpapers` if it has no images. Then installs `system/` into `/`, sets up the login screen (`greeter/`, below), sets up the screen's colour profile if its panel has one in `machines/` (below), makes zsh your login shell, and enables NetworkManager, unless something else (systemd-networkd, iwd, …) already runs the network. It also enables Bluetooth, ModemManager, the weekly SSD TRIM (`fstrim.timer`) and network time (`systemd-timesyncd`). Where systemd-boot is the boot loader it sets `timeout 0` in its `loader.conf`, so the machine boots straight into the default entry with no menu (hold Space while it starts to get the menu). |
 | user-tools | nvim plugins (at the `lazy-lock.json` commits), treesitter parsers, Mason LSPs/tools and blink.cmp's matcher, via `scripts/nvim-bootstrap.lua`; `jupytext` (uv tool); gitstatusd for the prompt. |
@@ -231,6 +231,24 @@ they get the same background (85% opaque, blurred behind like foot), with
 Monokai text and green selection. New windows get the new colours; open ones
 keep theirs until reopened (GTK doesn't reload CSS).
 
+Firefox follows through [Pywalfox](https://github.com/frewacom/pywalfox), without
+pywal: `wallpaper` writes the terminal's palette (Monokai on the wallpaper's
+background colour) in pywal's format to `~/.cache/wal/colors.json`, and open
+windows change at once. `python-pywalfox` comes from `aur-packages.txt`; Firefox
+installs the add-on itself, told to by `firefox/policies.json`
+(`/etc/firefox/policies/`), so its settings say it's managed by an organisation.
+After the first install, restart Firefox and run `wallpaper --colors` once; from
+then on it gets the colours by itself.
+Don't run `pywalfox install`: it creates `~/.mozilla`, which Firefox prefers to
+`~/.config/mozilla`, where the profile is. If the colours stop after a Python
+upgrade (3.14 to 3.15), rebuild it: `yay -S --rebuild python-pywalfox`.
+
+Firefox's toolbars are 85% opaque like foot, and dwl blurs the wallpaper behind
+them; pages stay opaque. That's `firefox/userChrome.css`, which `install.sh`
+links into the profile, with a default preference that has Firefox read it. Firefox
+makes the profile at its first start, so on a new system start it once and run
+`./install.sh` again.
+
 ## Colour profile (`machines/`)
 
 Laptop panels with a measured ICC profile get colour management: the
@@ -274,6 +292,9 @@ greeter/                    the login screen: greetd's config, the script it
                             runs (wayland-lazy-setup-greeter), nwg-hello's
                             config, layout and style, labwc's config, the cache
                             directory's tmpfiles.d entry (install.sh, not --live)
+firefox/                    policies.json has Firefox install the Pywalfox add-on;
+                            userChrome.css makes its toolbars translucent
+                            (see Wallpaper)
 system/                     mirrors /: mimeapps.list, cache-wallpapers.{path,service},
                             display-gamma.service
                             (etc/systemd/user/), the built-in keyboard's

@@ -829,6 +829,75 @@ setup_panel_profile() {
 	info "panel profile: none for this machine's built-in screen (machines/)"
 }
 
+# setup_firefox_theme: Firefox in the bar's and terminal's colours, through the
+# Pywalfox add-on, which Firefox installs itself from addons.mozilla.org as
+# this policy says (it can be disabled there). Only with python-pywalfox
+# (aur-packages.txt), which hands it the colours ~/.local/bin/wallpaper writes:
+# without that the add-on only shows an error. Never `pywalfox install`: it
+# makes ~/.mozilla, which Firefox prefers to ~/.config/mozilla, where the
+# profile is; the package has its own manifest in /usr/lib/mozilla.
+setup_firefox_theme() {
+	local src=$REPO/firefox/policies.json dst=$ROOT/etc/firefox/policies/policies.json
+	if [[ ! -e $ROOT/usr/lib/mozilla/native-messaging-hosts/pywalfox.json ]]; then
+		info "Firefox theme: skipped, python-pywalfox isn't installed (aur-packages.txt)"
+		return
+	fi
+	cmp -s "$src" "$dst" && return
+	if [[ -e $dst ]]; then
+		warn "$dst has other policies; add firefox/policies.json's to it for the Firefox theme"
+		return
+	fi
+	info "Firefox theme: restart Firefox for the Pywalfox add-on, then run wallpaper --colors once"
+	as_root install -D -m 644 "$src" "$dst"
+}
+
+# setup_firefox_glass: Firefox's toolbars translucent like the terminal:
+# firefox/userChrome.css, linked (or copied) into the profile Firefox starts
+# with, and a default pref that has Firefox read it (the profile's own user.js
+# is left alone). Firefox makes the profile at its first start, so on a new
+# system run this again after that.
+setup_firefox_glass() {
+	local dir profile="" src=$REPO/firefox/userChrome.css dst
+	local ff=$ROOT/usr/lib/firefox/browser/defaults/preferences
+	local js=$ff/wayland-lazy-setup-chrome.js
+	local pref='pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'
+	if [[ -d $ff ]] && ! grep -qsF "$pref" "$js"; then
+		if ((DRY_RUN)); then
+			run tee "$js"
+		else
+			printf '%s\n' \
+				"// wayland-lazy-setup (install.sh setup_firefox_glass): read the profile's" \
+				'// chrome/userChrome.css, for the translucent toolbars.' \
+				"$pref" | as_root tee "$js" >/dev/null
+		fi
+	fi
+	for dir in "$TARGET_HOME/.mozilla/firefox" "$TARGET_HOME/.config/mozilla/firefox"; do
+		[[ -r $dir/installs.ini ]] || continue
+		profile=$(sed -n 's/^Default=//p' "$dir/installs.ini" | head -n 1)
+		[[ -z $profile || ! -d $dir/$profile ]] || break
+		profile=""
+	done
+	if [[ -z $profile ]]; then
+		info "Firefox toolbars: no profile yet; start Firefox once, then run ./install.sh again"
+		return
+	fi
+	dst=$dir/$profile/chrome/userChrome.css
+	if ((COPY)); then
+		[[ ! -L $dst ]] && cmp -s "$src" "$dst" && return
+	else
+		[[ -L $dst && $(readlink "$dst") == "$src" ]] && return
+	fi
+	info "Firefox toolbars: translucent, from Firefox's next start"
+	mkdir_home "$(dirname "$dst")"
+	if [[ -L $dst || -e $dst ]]; then backup "$dst"; fi
+	if ((COPY)); then
+		as_home install -m 644 "$src" "$dst"
+	else
+		as_home ln -s "$src" "$dst"
+	fi
+	chown_user "$dst"
+}
+
 # enable_settings_services: what the settings tools (~/.local/bin/settings,
 # packages.txt) drive: Bluetooth (blueman) and mobile broadband
 # (ModemManager, for NetworkManager). In a live image too. Also the SSD's
@@ -1088,6 +1157,8 @@ configure() {
 	enable_network
 	setup_greeter
 	setup_panel_profile
+	setup_firefox_theme
+	setup_firefox_glass
 	enable_settings_services
 	setup_sudo_fingerprint
 	skip_boot_menu

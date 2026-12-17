@@ -2,7 +2,7 @@
 # wallpaper: set the wallpaper and colour the desktop's backgrounds after it:
 # the launcher (rofi), the bar, the terminal, and the GTK apps: the file
 # manager (Thunar) and the settings tools (blueman, pavucontrol,
-# nm-connection-editor). Text and accents stay
+# nm-connection-editor), and Firefox (with Pywalfox). Text and accents stay
 # classic Monokai, as nvim shows it (monokai-pro-classic): white text,
 # comment-grey dim text, and green selections. The selected workspace and
 # the focused window's border are the Mac's: sketchybar's and JankyBorders'
@@ -36,6 +36,11 @@
 # nm-connection-editor) and ~/.config/gtk-4.0/gtk.css (pavucontrol) import;
 # new windows pick it up, open ones keep their colours.
 #
+# Firefox: the terminal's 16 colours as pywal would write them, to
+# ~/.cache/wal/colors.json, the only place pywalfox (aur-packages.txt) reads;
+# open windows are told with `pywalfox update`, and once that has happened the
+# add-on also fetches them whenever Firefox starts.
+#
 # Colour management, only on a machine that has a profile for its screen at
 # ~/.local/share/icc/display.icc (none ships with this repo; a symlink to a
 # measured one, e.g. from a Notebookcheck review of the laptop): the
@@ -53,6 +58,7 @@ set -eu
 walls=${WALLPAPER_DIR:-$HOME/wallpapers} # override for testing
 state=${XDG_STATE_HOME:-$HOME/.local/state}/wayland-lazy-setup
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/wayland-lazy-setup
+wal=${XDG_CACHE_HOME:-$HOME/.cache}/wal # pywal's, for pywalfox
 chosen=$state/wallpaper # symlink: the image picked with `wallpaper IMAGE`
 shown=$state/shown      # symlink: the image on screen now
 # symlink: the image on the login screen (/usr/local/bin/wayland-lazy-setup-greeter)
@@ -258,14 +264,41 @@ gtkcolors() {
 	mv "$cache/gtk.css.new" "$cache/gtk.css"
 }
 
+# firefoxcolors BG IMAGE: write pywal's colors.json: foot.ini's palette with
+# the background BG (#rrggbb) as colour 0, and recolour an open Firefox. The
+# add-on's dark theme takes 0 for the background (and lighter shades of it), 10
+# for accents and 15 for text. BG is plain sRGB, not converted to the display
+# profile: Firefox converts its own window too (gfx.color_management.mode 1).
+firefoxcolors() {
+	mkdir -p "$wal"
+	{
+		printf '{\n  "wallpaper": "%s",\n' "$(printf '%s' "$2" | sed 's/[\\"]/\\&/g')"
+		printf '  "special": { "background": "%s", "foreground": "#f8f8f2", "cursor": "#fd971f" },\n' "$1"
+		printf '  "colors": {'
+		i=0 sep=
+		for c in "$1" '#f92672' '#a6e22e' '#e6db74' '#66d9ef' '#ae81ff' '#66d9ef' '#f8f8f2' \
+			'#75715e' '#f92672' '#a6e22e' '#e6db74' '#66d9ef' '#ae81ff' '#66d9ef' '#f8f8f2'; do
+			printf '%s\n    "color%s": "%s"' "$sep" "$i" "$c"
+			i=$((i + 1)) sep=,
+		done
+		printf '\n  }\n}\n'
+	} >"$wal/colors.json.new"
+	mv "$wal/colors.json.new" "$wal/colors.json"
+	# the socket is there while Firefox runs with the add-on
+	if [ -S "${TMPDIR:-/tmp}/pywalfox_socket_$(id -u)" ] && command -v pywalfox >/dev/null; then
+		pywalfox update >/dev/null 2>&1 || true
+	fi
+}
+
 # foot.ini includes $cache/foot.ini and fails without it, and the GTK 3 and
 # GTK 4 gtk.css import $cache/gtk.css: Monokai until the wallpaper's colours
 # are in
 [ -r "$cache/foot.ini" ] || footcolors 272822
 [ -r "$cache/gtk.css" ] || gtkcolors '#272822' '#383934' '#F8F8F2' '#75715E' '#A6E22E'
 
-# colors IMAGE: write $cache/colors.rasi, $cache/dwl-colors, $cache/foot.ini
-# and $cache/gtk.css from IMAGE's palette, and recolour the open terminals
+# colors IMAGE: write $cache/colors.rasi, $cache/dwl-colors, $cache/foot.ini,
+# $cache/gtk.css and $wal/colors.json from IMAGE's palette, and recolour the
+# open terminals and Firefox
 colors() {
 	mkdir -p "$cache"
 	# 8 dominant colours of a thumbnail: "count: (...) #RRGGBB ..." lines
@@ -318,6 +351,8 @@ colors() {
 			# for the file manager: background, alternate, text, dim text, accent
 			printf "%s %s %s %s %s\n", bg, bgalt, fg, dim, sel >pal
 		}' img="$1" dwl="$cache/dwl-colors.new" pal="$cache/palette.new" >"$cache/colors.rasi.new"
+	read -r p_bg _ <"$cache/palette.new"
+	firefoxcolors "$p_bg" "$1" # before the conversion: Firefox does its own
 	# to the display profile, if this machine has one; the foot and GTK
 	# colours come from these
 	icc_colors "$cache/colors.rasi.new" "$cache/dwl-colors.new" "$cache/palette.new"

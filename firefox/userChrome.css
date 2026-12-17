@@ -1,0 +1,39 @@
+/* Firefox's toolbars, translucent like foot and the bar: the window's
+ * background at 85%, and dwl blurs the wallpaper behind it. The colour is the
+ * theme's frame colour, which Pywalfox sets to the wallpaper's
+ * (~/.local/bin/wallpaper). Pages stay opaque.
+ * install.sh links this into the profile's chrome/ and sets the preference that
+ * has Firefox read it, when it starts. */
+
+:root {
+	background-color: transparent !important;
+}
+
+/* not fullscreen: there's nothing behind the window then */
+:root:not([sizemode="fullscreen"]) body {
+	background-color: color-mix(in srgb, var(--toolbox-background-color) 85%, transparent) !important;
+}
+
+/* one sheet of glass: the address bar's and bookmarks' rows add no colour of
+ * their own */
+:root {
+	--toolbar-background-color: transparent !important;
+	--toolbar-bgcolor: transparent !important;
+}
+#navigator-toolbox,
+.browser-toolbar {
+	background-color: transparent !important;
+}
+
+/* the address bar and the selected tab: a little lighter than the glass. Open,
+ * the address bar is over the page with its results, so it stays opaque */
+#urlbar:not([open]) > .urlbar-background,
+.tab-background:is([selected], [multiselected]) {
+	background-color: color-mix(in srgb, var(--lwt-text-color, #f8f8f2) 12%, transparent) !important;
+	background-image: none !important;
+}
+
+/* behind the page, so one that's still loading isn't a hole in the window */
+#tabbrowser-tabpanels {
+	background-color: var(--toolbox-background-color) !important;
+}
