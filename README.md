@@ -49,7 +49,7 @@ The script is safe to re-run. Every step checks first and skips what's done:
 
 | Step | What it does |
 |---|---|
-| packages | `pacman -Syu --needed` from `packages.txt` + `build-packages.txt` + `disk-packages.txt` (the login screen, the ISO-building tools and a couple of old ones, not on the live ISO); then `pinned-packages.txt` held back at its versions (from the Arch Linux Archive, and `IgnorePkg` in `/etc/pacman.conf`): libinput 1.32.0-2, as 1.33.0 crashes the session (see `CLAUDE.md`) |
+| packages | `pacman -Syu --needed` from `packages.txt` + `build-packages.txt` + `disk-packages.txt` (the login screen, the ISO-building tools and a couple of old ones, not on the live ISO); then `pinned-packages.txt` held back at its versions (from the Arch Linux Archive, and `IgnorePkg` in `/etc/pacman.conf`): none at the moment |
 | aur | `aur-packages.txt` (claude-code, claude-desktop) through `yay`, as you. If yay isn't installed, it's built from the AUR first. Not with `--live` or `--root`: run `./install.sh` on the installed system for these. |
 | build | dwl from the pinned upstream commit in `src/<name>/PIN`, with `src/<name>/patches/*.diff` (in order) and, for dwl, `src/dwl/config.h`, installed to `/usr/local`. It rebuilds only when PIN, patches or config.h change. `display-gamma` (`src/display-gamma`, ours) into `/usr/local/bin`. powerlevel10k (AUR-only) is installed from a pinned commit to `/usr/local/share/zsh-theme-powerlevel10k`. |
 | config | Symlinks `home/` into your home: each file at the top level, each entry of `.config/`, each file of `.local/bin/` and `.local/share/applications/`. Anything already there is moved aside as `*.bak-<date>`, except broken symlinks (say into the repo's old location, after it was moved), which are just removed. Copies the default wallpapers (`wallpapers/`) into `~/wallpapers` if it has no images. Then installs `system/` into `/`, sets up the login screen (`greeter/`, below), sets up the screen's colour profile if its panel has one in `machines/` (below), makes zsh your login shell, and enables NetworkManager, unless something else (systemd-networkd, iwd, …) already runs the network. It also enables Bluetooth, ModemManager, the weekly SSD TRIM (`fstrim.timer`) and network time (`systemd-timesyncd`). Where systemd-boot is the boot loader it sets `timeout 0` in its `loader.conf`, so the machine boots straight into the default entry with no menu (hold Space while it starts to get the menu). |
@@ -256,8 +256,8 @@ disk-packages.txt           installed systems only: the login screen (greetd, nw
                             labwc), archiso for image/build.sh, old leftovers
 aur-packages.txt            AUR packages, through yay (not on the live ISO)
 build-packages.txt          what building dwl and display-gamma needs
-pinned-packages.txt         packages held at an older version (libinput; why: CLAUDE.md)
-CLAUDE.md                   notes for Claude Code: why libinput is pinned, how to tell it is fixed
+pinned-packages.txt         packages held at an older version (none now; why: CLAUDE.md)
+CLAUDE.md                   notes for Claude Code: why any package is pinned, how to tell it is fixed
 src/dwl/                    PIN (upstream url, ref, commit), patches/*.diff, config.h
 src/powerlevel10k/PIN       prompt theme, pinned (AUR-only)
 src/display-gamma/          loads a panel profile's calibration curves (ours)
