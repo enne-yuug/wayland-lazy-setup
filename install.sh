@@ -850,16 +850,23 @@ enable_settings_services() {
 # setup_sudo_fingerprint: sudo takes a finger on the reader (fprintd) as well
 # as the password: one line at the top of /etc/pam.d/sudo, under a marker.
 # PAM asks one after the other, so sudo waits for a finger first, and for the
-# password after a failed scan or 10 seconds (the least pam_fprintd allows).
+# password after 3 failed scans or 15 seconds. A line from an earlier run (under
+# the marker) is brought up to date; one added by hand is left alone.
 # Straight to the password without a reader, with no finger enrolled, or
 # over SSH. The "-" skips the line if fprintd is ever removed, so sudo can't
 # break. Not for a live image, whose sudo asks for nothing.
 setup_sudo_fingerprint() {
 	local conf=$ROOT/etc/pam.d/sudo mark="# wayland-lazy-setup: fingerprint (install.sh setup_sudo_fingerprint)"
-	local line="-auth sufficient pam_fprintd.so max-tries=1 timeout=10"
+	local line="-auth sufficient pam_fprintd.so max-tries=3 timeout=15"
 	((LIVE)) && return 0
 	if [[ ! -f $conf ]]; then
 		((DRY_RUN)) || warn "no $conf, so no fingerprint for sudo"
+		return 0
+	fi
+	grep -qxF -e "$line" "$conf" && return 0
+	if grep -qxF "$mark" "$conf"; then
+		info "sudo: updating the fingerprint line ($conf)"
+		as_root sed -i "\\|^$mark\$|{n;s|^-auth .*pam_fprintd\.so.*|$line|}" "$conf"
 		return 0
 	fi
 	grep -q 'pam_fprintd\.so' "$conf" && return 0
