@@ -1,7 +1,17 @@
 # Default apps (XDG: /etc/xdg/mimeapps.list, under ~/.config/mimeapps.list).
 # Folders: Thunar. Firefox's "Show in Folder" uses this too.
+# Photos: ristretto.
 [Default Applications]
 inode/directory=thunar.desktop;
+image/jpeg=org.xfce.ristretto.desktop
+image/png=org.xfce.ristretto.desktop
+image/gif=org.xfce.ristretto.desktop
+image/webp=org.xfce.ristretto.desktop
+image/heic=org.xfce.ristretto.desktop
+image/heif=org.xfce.ristretto.desktop
+image/avif=org.xfce.ristretto.desktop
+image/bmp=org.xfce.ristretto.desktop
+image/tiff=org.xfce.ristretto.desktop
 x-scheme-handler/http=firefox.desktop
 x-scheme-handler/https=firefox.desktop
 text/html=firefox.desktop

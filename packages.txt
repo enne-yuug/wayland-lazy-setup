@@ -47,6 +47,8 @@ udisks2
 udiskie             # mounts USB sticks when plugged in (dwl-startup, ~/.config/udiskie)
 tumbler             # thumbnails
 ffmpegthumbnailer   # video thumbnails
+libheif             # iPhone photos (.heic) and .avif: thumbnails, and in ristretto
+ristretto           # photo viewer: GTK3 like Thunar, so in its colours (opens photos, mimeapps.list)
 
 # --- Settings (the gear in rofi, ~/.local/bin/settings): small separate
 #     tools instead of a desktop's settings app, GTK and translucent like
