@@ -91,12 +91,19 @@ static const int bar_inset_side            = 2;
 static const int bar_inset_fade            = 3;
 static const float bar_inset[]             = { 0.45f, 0.15f, 0.50f };
 /* the status: one long dark well at the right end (patches/31-well.diff), like
- * an iPod's display, as high as the pill and pressed in the same way. Its
- * colour, RRGGBBAA, and the space inside each end; its icons (Adwaita's
+ * an iPod's display, as high as the pill; the workspaces that aren't active
+ * lie in one each too (patches/32-recess.diff). Its
+ * colour, RRGGBBAA (much darker and the shadow in it no longer shows, so it
+ * looks like it floats), and the space inside each end; its icons (Adwaita's
  * symbolic ones, like the house: src/dwl/icons, put there by install.sh)
  * and their size in pixels */
-static const uint32_t bar_well             = 0x00000073;
+static const uint32_t bar_well             = 0x00000033;
 static const int bar_well_padx             = 11;
+/* a well pressed in: shadows as bar_inset's, but no fade at the bottom;
+ * instead the bar's edge just below it, bar_well_lip high, catches the light.
+ * Opacities 0..1 of the top and side shadows and of the white on that edge */
+static const int bar_well_lip              = 1;
+static const float bar_well_inset[]        = { 0.60f, 0.25f, 0.18f };
 static const char bar_icons[]              = "/usr/local/share/wayland-lazy-setup/icons";
 static const int bar_icon_size             = 14;
 /* blur behind translucent windows and the bar (Ghostty background-blur = 10,

@@ -1,0 +1,202 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: wayland-lazy-setup <noreply@localhost>
+Date: Thu, 17 Dec 2026 10:00:00 +0000
+Subject: [PATCH 32/32] recess: the status's well looks pressed in, a well for
+ every inactive workspace, text in the middle
+
+The status's well looked like a dark pill floating on the bar: too dark for
+its shadow to show, and barpill()'s fade into the bar at the bottom made it
+look thinner than it is, and too high. A well now has shadows of its own,
+keeps its full height, and the bar's edge below it catches the light. The
+active workspace's pill is drawn as before. Workspaces that aren't selected
+lie in a well like the status's (bar_well). drwl_text() centres the digits'
+height, not the font's line, which put text a pixel low.
+config.h: bar_well_inset, bar_well_lip
+---
+diff --git a/drwl.h b/drwl.h
+index 82803cb..a04716f 100644
+--- a/drwl.h
++++ b/drwl.h
+@@ -197,7 +197,7 @@ drwl_text(Drwl *drwl,
+ 	pixman_color_t clr;
+ 	pixman_image_t *fg_pix = NULL;
+ 	int noellipsis = 0;
+-	const struct fcft_glyph *glyph, *eg = NULL;
++	const struct fcft_glyph *glyph, *eg = NULL, *zero;
+ 	enum fcft_subpixel fcft_subpixel_mode = drwl ? drwl->subpixel : FCFT_SUBPIXEL_NONE;
+ 	/* Subpixel glyphs have no alpha of their own, so on a translucent
+ 	 * background they'd leave opaque boxes: draw such text on an opaque
+@@ -238,6 +238,8 @@ drwl_text(Drwl *drwl,
+ 	if (render)
+ 		eg = fcft_rasterize_char_utf32(drwl->font, 0x2026 /* … */, fcft_subpixel_mode);
+ 
++	zero = fcft_rasterize_char_utf32(drwl->font, '0', fcft_subpixel_mode);
++
+ 	for (const char *p = text, *pp; pp = p, *p; p++) {
+ 		for (state = UTF8_ACCEPT; *p &&
+ 		     utf8decode(&state, &cp, *p) > UTF8_REJECT; p++)
+@@ -257,7 +259,10 @@ drwl_text(Drwl *drwl,
+ 			fcft_kerning(drwl->font, last_cp, cp, &x_kern, NULL);
+ 		last_cp = cp;
+ 
+-		ty = y + (h - drwl->font->height) / 2 + drwl->font->ascent;
++		/* digits and capitals in the middle of h, not the font's whole
++		 * line, whose room for accents and descenders puts them low */
++		ty = zero ? y + ((int)h - zero->height) / 2 + zero->y
++			: y + ((int)h - drwl->font->height) / 2 + drwl->font->ascent;
+ 
+ 		if (render && !noellipsis && x_kern + glyph->advance.x + eg->advance.x > w &&
+ 		    *(p + 1) != '\0') {
+diff --git a/dwl.c b/dwl.c
+index 5d92b4b..3116d99 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -369,7 +369,7 @@ static bool bufdatabegin(struct wlr_buffer *buffer, uint32_t flags,
+ static void bufdataend(struct wlr_buffer *buffer);
+ static void barbevel(Monitor *m);
+ static void barpill(pixman_image_t *dst, int x, int y, int w, int h,
+-		uint32_t fill, uint32_t bar, int sc);
++		uint32_t fill, uint32_t bar, int well, int sc);
+ static Buffer *bufmon(Monitor *m);
+ static void bufrelease(struct wl_listener *listener, void *data);
+ static void buttonpress(struct wl_listener *listener, void *data);
+@@ -1145,7 +1145,7 @@ barbevel(Monitor *m)
+ 
+ void
+ barpill(pixman_image_t *dst, int x, int y, int w, int h,
+-		uint32_t fill, uint32_t bar, int sc)
++		uint32_t fill, uint32_t bar, int well, int sc)
+ {
+ 	/* The active workspace: a pill (a rectangle with fully round ends, as
+ 	 * on the Mac's sketchybar) of fill, RRGGBBAA, pressed into the bar
+@@ -1153,34 +1153,44 @@ barpill(pixman_image_t *dst, int x, int y, int w, int h,
+ 	 * a shadow down into it, bar_inset_depth deep, its ends a narrower one
+ 	 * inwards, bar_inset_side, both following the curve; and over its
+ 	 * bottom bar_inset_fade pixels it fades back into the bar's colour,
+-	 * so it sinks into the bar instead of sitting on it. Drawn pixel by
+-	 * pixel from the distance to its edge, antialiased; a pill is small. */
++	 * so it sinks into the bar instead of sitting on it. A well (the
++	 * status, the other workspaces) is dark, where that fade only looks
++	 * like missing height: it has shadows of its own, bar_well_inset, and
++	 * instead of the fade the bar's edge just below it, bar_well_lip high
++	 * and outside the pill, is lit. Drawn pixel by pixel from the distance
++	 * to its edge, antialiased; a pill is small. */
++	const float *inset = well ? bar_well_inset : bar_inset;
+ 	double r = h / 2.0, depth = bar_inset_depth * sc, side = bar_inset_side * sc;
+-	double fade = MIN(h / 3, bar_inset_fade * sc);
+-	double fa = (fill & 0xff) / 255.0, ba = (bar & 0xff) / 255.0 * bar_inset[2];
++	double fade = well ? 0 : MIN(h / 3, bar_inset_fade * sc), lip = well ? bar_well_lip * sc : 0;
++	double fa = (fill & 0xff) / 255.0, ba = (bar & 0xff) / 255.0 * inset[2];
+ 	double fc[3], bc[3];
+ 	uint32_t *px;
+ 	pixman_image_t *img;
+-	int i, j, k;
++	int i, j, k, ih = h + (int)ceil(lip);
+ 
+-	if (w <= 0 || h <= 0 || !(img = pixman_image_create_bits(PIXMAN_a8r8g8b8, w, h, NULL, 0)))
++	if (w <= 0 || h <= 0 || !(img = pixman_image_create_bits(PIXMAN_a8r8g8b8, w, ih, NULL, 0)))
+ 		return;
+ 	for (k = 0; k < 3; k++) {
+ 		fc[k] = ((fill >> (24 - 8 * k)) & 0xff) / 255.0;
+ 		bc[k] = ((bar >> (24 - 8 * k)) & 0xff) / 255.0;
+ 	}
+ 	px = pixman_image_get_data(img);
+-	for (j = 0; j < h; j++) {
++	for (j = 0; j < ih; j++) {
+ 		for (i = 0; i < w; i++) {
+-			double cx = i + 0.5, cy = j + 0.5, dx, dy, d, in, cov, s, t, a, c[3];
++			double cx = i + 0.5, cy = j + 0.5, dx, dy, d, in, cov, s, t, a, c[3], l = 0;
+ 			/* the nearest point of the line between the ends' centres */
+ 			dx = cx - MAX(r, MIN(w - r, cx));
+ 			dy = cy - r;
+ 			d = sqrt(dx * dx + dy * dy);
+ 			in = r - d; /* how far inside the edge */
+ 			cov = MAX(0.0, MIN(1.0, in + 0.5));
+-			if (cov <= 0) {
+-				px[j * w + i] = 0;
++			if (lip > 0 && cy > r) { /* what the pill, moved down by it, covers beyond it */
++				l = r - sqrt(dx * dx + (dy - lip) * (dy - lip)) + 0.5;
++				l = MAX(0.0, MIN(1.0, l) - cov) * (cy - r) / r * inset[2];
++				l = MIN(1.0 - cov, l);
++			}
++			if (cov <= 0) { /* white, premultiplied */
++				px[j * w + i] = (uint32_t)lround(l * 255) * 0x01010101u;
+ 				continue;
+ 			}
+ 			/* the edge's direction from here: up casts the top shadow,
+@@ -1188,9 +1198,9 @@ barpill(pixman_image_t *dst, int x, int y, int w, int h,
+ 			s = 0;
+ 			if (d > 0) {
+ 				if (depth > 0 && dy < 0)
+-					s += bar_inset[0] * (-dy / d) * MAX(0.0, 1 - in / depth);
++					s += inset[0] * (-dy / d) * MAX(0.0, 1 - in / depth);
+ 				if (side > 0)
+-					s += bar_inset[1] * (fabs(dx) / d) * MAX(0.0, 1 - in / side);
++					s += inset[1] * (fabs(dx) / d) * MAX(0.0, 1 - in / side);
+ 			}
+ 			s = MIN(1.0, s);
+ 			t = fade > 0 ? MAX(0.0, MIN(1.0, (cy - (h - fade)) / fade)) * ba : 0;
+@@ -1204,13 +1214,13 @@ barpill(pixman_image_t *dst, int x, int y, int w, int h,
+ 			for (k = 0; k < 3; k++)
+ 				c[k] = c[k] * (1 - t) + bc[k] * t;
+ 			a = a * (1 - t) + t;
+-			px[j * w + i] = (uint32_t)lround(a * cov * 255) << 24
+-				| (uint32_t)lround(c[0] * cov * 255) << 16
+-				| (uint32_t)lround(c[1] * cov * 255) << 8
+-				| (uint32_t)lround(c[2] * cov * 255);
++			px[j * w + i] = (uint32_t)lround((a * cov + l) * 255) << 24
++				| (uint32_t)lround((c[0] * cov + l) * 255) << 16
++				| (uint32_t)lround((c[1] * cov + l) * 255) << 8
++				| (uint32_t)lround((c[2] * cov + l) * 255);
+ 		}
+ 	}
+-	pixman_image_composite32(PIXMAN_OP_OVER, img, NULL, dst, 0, 0, 0, 0, x, y, w, h);
++	pixman_image_composite32(PIXMAN_OP_OVER, img, NULL, dst, 0, 0, 0, 0, x, y, w, ih);
+ 	pixman_image_unref(img);
+ }
+ 
+@@ -2672,9 +2682,9 @@ drawbar(Monitor *m)
+ {
+ 	/* Like the Mac's sketchybar: one flat bar, workspaces on the left,
+ 	 * status items on the right, no layout symbol or window title. Only
+-	 * occupied or selected workspaces are shown, each in a cell as wide as
+-	 * its pill; the selected one is a pill, pressed into the bar
+-	 * (barpill()). A workspace asking for
++	 * occupied or selected workspaces are shown, each in a pill pressed into
++	 * the bar (barpill()): the selected one's is filled with its colour, the
++	 * others' are dark, like the status's well. A workspace asking for
+ 	 * attention (a link opened in the browser there) is filled with
+ 	 * urgentcolor instead, at the selected one's opacity so the blur still
+ 	 * shows through, until one of its windows is focused. */
+@@ -2713,19 +2723,14 @@ drawbar(Monitor *m)
+ 		/* docked, with the focus on the built-in screen: only its house */
+ 		pressed = ((urg | (homemon && m == mainmon() && selmon == homemon
+ 				? HOMETAG : m->tagset[m->seltags])) >> i) & 1;
+-		if (!pressed) {
+-			drwl_setscheme(m->drw, colors[SchemeNorm]);
+-			drawtag(m, x + pm, w, i);
+-			x += pm + w;
+-			continue;
+-		}
+ 		barpill(m->drw->image, x + pm, pm, w, ph, (urg >> i) & 1 ? urgscheme[ColBg]
+-				: colors[SchemeSel][ColBg], colors[SchemeNorm][ColBg], sc);
++				: pressed ? colors[SchemeSel][ColBg] : bar_well,
++				colors[SchemeNorm][ColBg], !pressed, sc);
+ 		/* drwl_text fills its box first, so the number goes on a clear
+ 		 * cell laid over the pill. Greyscale: subpixel glyphs have no
+ 		 * alpha to lay over anything (drwl_text) */
+ 		if ((cell = pixman_image_create_bits(PIXMAN_a8r8g8b8, w, m->b.height, NULL, 0))) {
+-			textscheme[ColFg] = colors[SchemeSel][ColFg];
++			textscheme[ColFg] = colors[pressed ? SchemeSel : SchemeNorm][ColFg];
+ 			textscheme[ColBg] = 0;
+ 			textscheme[2] = 0;
+ 			drwl_setscheme(m->drw, textscheme);
+@@ -3033,7 +3038,7 @@ drawwell(Monitor *m)
+ 
+ 	if (!sw || !(cell = pixman_image_create_bits(PIXMAN_a8r8g8b8, w, m->b.height, NULL, 0)))
+ 		return;
+-	barpill(bar, x, pm, w, PILLH(m), bar_well, colors[SchemeNorm][ColBg],
++	barpill(bar, x, pm, w, PILLH(m), bar_well, colors[SchemeNorm][ColBg], 1,
+ 			MAX(1, (int)roundf(m->b.scale)));
+ 	m->drw->subpixel = FCFT_SUBPIXEL_NONE;
+ 	m->drw->image = cell;
