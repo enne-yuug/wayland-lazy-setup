@@ -851,13 +851,13 @@ setup_firefox_theme() {
 	as_root install -D -m 644 "$src" "$dst"
 }
 
-# setup_firefox_glass: Firefox's toolbars translucent like the terminal:
-# firefox/userChrome.css, linked (or copied) into the profile Firefox starts
+# setup_firefox_glass: Firefox's toolbars translucent like the terminal, and no
+# scrollbar on pages: firefox/userChrome.css and the files wallpaper writes, linked (or copied) into the profile Firefox starts
 # with, and a default pref that has Firefox read it (the profile's own user.js
 # is left alone). Firefox makes the profile at its first start, so on a new
 # system run this again after that.
 setup_firefox_glass() {
-	local dir profile="" src=$REPO/firefox/userChrome.css dst
+	local dir profile="" css copy src dst
 	local ff=$ROOT/usr/lib/firefox/browser/defaults/preferences
 	local js=$ff/wayland-lazy-setup-chrome.js
 	local pref='pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);'
@@ -867,7 +867,7 @@ setup_firefox_glass() {
 		else
 			printf '%s\n' \
 				"// wayland-lazy-setup (install.sh setup_firefox_glass): read the profile's" \
-				'// chrome/userChrome.css, for the translucent toolbars.' \
+				'// chrome/userChrome.css and userContent.css.' \
 				"$pref" | as_root tee "$js" >/dev/null
 		fi
 	fi
@@ -878,24 +878,34 @@ setup_firefox_glass() {
 		profile=""
 	done
 	if [[ -z $profile ]]; then
-		info "Firefox toolbars: no profile yet; start Firefox once, then run ./install.sh again"
+		info "Firefox styles: no profile yet; start Firefox once, then run ./install.sh again"
 		return
 	fi
-	dst=$dir/$profile/chrome/userChrome.css
-	if ((COPY)); then
-		[[ ! -L $dst ]] && cmp -s "$src" "$dst" && return
-	else
-		[[ -L $dst && $(readlink "$dst") == "$src" ]] && return
-	fi
-	info "Firefox toolbars: translucent, from Firefox's next start"
-	mkdir_home "$(dirname "$dst")"
-	if [[ -L $dst || -e $dst ]]; then backup "$dst"; fi
-	if ((COPY)); then
-		as_home install -m 644 "$src" "$dst"
-	else
-		as_home ln -s "$src" "$dst"
-	fi
-	chown_user "$dst"
+	# userChrome.css from here; what ~/.local/bin/wallpaper writes (the colours it
+	# imports, and userContent.css) always as links
+	for css in userChrome.css wallpaper-colors.css userContent.css; do
+		dst=$dir/$profile/chrome/$css
+		copy=0
+		case $css in
+		userChrome.css) src=$REPO/firefox/$css copy=$COPY ;;
+		wallpaper-colors.css) src=$TARGET_HOME/.cache/wayland-lazy-setup/firefox.css ;;
+		userContent.css) src=$TARGET_HOME/.cache/wayland-lazy-setup/firefox-content.css ;;
+		esac
+		if ((copy)); then
+			[[ ! -L $dst ]] && cmp -s "$src" "$dst" && continue
+		else
+			[[ -L $dst && $(readlink "$dst") == "$src" ]] && continue
+		fi
+		info "Firefox styles: $css, from Firefox's next start"
+		mkdir_home "$(dirname "$dst")"
+		if [[ -L $dst || -e $dst ]]; then backup "$dst"; fi
+		if ((copy)); then
+			as_home install -m 644 "$src" "$dst"
+		else
+			as_home ln -s "$src" "$dst"
+		fi
+		chown_user "$dst"
+	done
 }
 
 # enable_settings_services: what the settings tools (~/.local/bin/settings,

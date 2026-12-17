@@ -5,6 +5,40 @@
  * install.sh links this into the profile's chrome/ and sets the preference that
  * has Firefox read it, when it starts. */
 
+/* the wallpaper's colours, written by ~/.local/bin/wallpaper; install.sh links
+ * them in next to this file */
+@import "wallpaper-colors.css";
+
+/* Until Pywalfox has started, about a second after the window opens, Firefox
+ * shows its built-in theme. The same colours as Pywalfox's theme here, so
+ * the window opens in them. Its theme isn't a built-in one (theme-in-app), so
+ * these stop applying when it comes in, and it can follow the wallpaper. */
+:root:is([theme-in-app], :not([lwtheme])) {
+	color-scheme: dark !important;
+	--lwt-accent-color: var(--wallpaper-bg, #272822) !important;
+	--lwt-text-color: #f8f8f2 !important;
+	--toolbox-background-color: var(--wallpaper-bg, #272822) !important;
+	--toolbox-background-color-inactive: var(--wallpaper-bg, #272822) !important;
+	--toolbox-text-color: #f8f8f2 !important;
+	--toolbox-text-color-inactive: #f8f8f2 !important;
+	--toolbar-text-color: #ffffff !important;
+	--toolbar-field-background-color: var(--wallpaper-bg-extra, #6f7261) !important;
+	--toolbar-field-background-color-focus: var(--wallpaper-bg-extra, #6f7261) !important;
+	--toolbar-field-text-color: #f8f8f2 !important;
+	--toolbar-field-text-color-focus: #ffffff !important;
+	--toolbar-field-border-color: transparent !important;
+	--toolbarbutton-icon-fill: #a6e22e !important;
+	--panel-background-color: var(--wallpaper-bg-light, #585a4d) !important;
+	--panel-text-color: #f8f8f2 !important;
+	--panel-border-color: var(--wallpaper-bg-light, #585a4d) !important;
+
+	/* the built-in theme's gradient */
+	body,
+	#navigator-toolbox {
+		background-image: none !important;
+	}
+}
+
 :root {
 	background-color: transparent !important;
 }

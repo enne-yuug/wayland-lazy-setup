@@ -245,7 +245,12 @@ upgrade (3.14 to 3.15), rebuild it: `yay -S --rebuild python-pywalfox`.
 
 Firefox's toolbars are 85% opaque like foot, and dwl blurs the wallpaper behind
 them; pages stay opaque. That's `firefox/userChrome.css`, which `install.sh`
-links into the profile, with a default preference that has Firefox read it. Firefox
+links into the profile, with a default preference that has Firefox read it.
+Pywalfox only starts about a second after the window opens, so until then Firefox
+uses the wallpaper's colours from two files `wallpaper` writes to
+`~/.cache/wayland-lazy-setup/`, also linked into the profile: `firefox.css` for
+the toolbars and `firefox-content.css` (the profile's `userContent.css`) for the
+new tab page. The second also hides the pages' scrollbars. Firefox
 makes the profile at its first start, so on a new system start it once and run
 `./install.sh` again.
 
