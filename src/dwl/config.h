@@ -31,7 +31,6 @@ static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You ca
 static const int showbar                   = 1;  /* 0 means no bar */
 static const int topbar                    = 1;  /* sketchybar position=top */
 static const int barheight                 = 32; /* sketchybar height=32 */
-static const int barpadding                = 10; /* sketchybar padding_right=10 (status side) */
 static const int bar_corner_radius         = 0;  /* square, like sketchybar's full-width bar */
 /* sketchybar label.font="GoMono Nerd Font:Regular:13.0"; size=10pt = 13px at 96 dpi */
 static const char *fonts[]                 = { "GoMono Nerd Font:size=10", "monospace:size=10" };
@@ -90,6 +89,15 @@ static const int bar_inset_depth           = 6;
 static const int bar_inset_side            = 2;
 static const int bar_inset_fade            = 3;
 static const float bar_inset[]             = { 0.45f, 0.15f, 0.50f };
+/* the status: one long dark well at the right end (patches/31-well.diff), like
+ * an iPod's display, as high as the pill and pressed in the same way. Its
+ * colour, RRGGBBAA, and the space inside each end; its icons (Adwaita's
+ * symbolic ones, like the house: src/dwl/icons, put there by install.sh)
+ * and their size in pixels */
+static const uint32_t bar_well             = 0x00000073;
+static const int bar_well_padx             = 11;
+static const char bar_icons[]              = "/usr/local/share/wayland-lazy-setup/icons";
+static const int bar_icon_size             = 14;
 /* blur behind translucent windows and the bar (Ghostty background-blur = 10,
  * sketchybar blur_radius = 20). Tiled windows and the bar reuse one cached
  * blur of the wallpaper; floating ones blur live. 0 passes disables it.

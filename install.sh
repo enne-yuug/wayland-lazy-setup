@@ -429,6 +429,7 @@ build_src() {
 	inputs=("$pin" "$src"/patches/*.diff)
 	[[ ! -f $src/config.h ]] || inputs+=("$src/config.h")
 	[[ ! -f $src/home.png ]] || inputs+=("$src/home.png")
+	[[ ! -d $src/icons ]] || inputs+=("$src"/icons/*.png)
 	stamp=$(cat "${inputs[@]}" | sha256)
 	stampfile=$ROOT$STAMP_DIR/$name.stamp
 	if [[ -x $ROOT$PREFIX/bin/$name && -r $stampfile && $(cat "$stampfile") == "$stamp" ]]; then
@@ -455,6 +456,8 @@ build_src() {
 		as_root make -C "$dir" --no-print-directory -s PREFIX="$PREFIX" DESTDIR="$ROOT" install
 		# the bar's house (home_icon in config.h)
 		as_root install -D -m 644 "$src/home.png" "$ROOT$STAMP_DIR/home.png"
+		# the status's icons (bar_icons)
+		as_root install -D -m 644 -t "$ROOT$STAMP_DIR/icons" "$src"/icons/*.png
 		;;
 
 	*) die "build_src: don't know how to build $name" ;;

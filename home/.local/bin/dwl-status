@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# dwl-status: the right half of the dwl bar, laid out like the Mac's
-# sketchybar (~/.config/sketchybar): VOLUME, BATTERY, DATE, TIME, with
-# NETWORK in front (not on the Mac's bar).
+# dwl-status: the right half of the dwl bar: icons for the network, the volume
+# and the battery, then the date and time. dwl draws it all in one dark well,
+# like an iPod's display (src/dwl/patches/31-well.diff).
 #
 # It prints a line whenever the status changes; dwl reads them on its stdin
 # and draws the latest as its status text (~/.zprofile connects the two).
 # The markup is the small status2d subset src/dwl/patches/04-bar.diff draws:
 #   ^c#rrggbb^  colour    ^d^  default colour    ^f<px>^  move right <px>
+# and the well's own:
+#   ^i<name>^   an icon (src/dwl/icons)    ^b<n>^  a battery, n% full
+#   ^b<n>+^     the same, charging
 #
 #   dwl-status          keep the bar updated (started by ~/.zprofile)
 #   dwl-status --once   print one status line and exit (for debugging)
@@ -21,66 +24,92 @@ set -u
 WHITE='#F8F8F2'
 RED='#F92672'
 YELLOW='#E6DB74'
+GREEN='#28C840' # the active workspace's
 
-PAD=13       # sketchybar: item padding 3 + label padding 10, each side
+GAP=14       # between items
 INTERVAL=15  # seconds; sketchybar clock.sh update_freq=15
 POWER_SUPPLY=${DWL_STATUS_POWER_SUPPLY:-/sys/class/power_supply} # override for testing
 
 # item TEXT [COLOUR]
 item() {
 	if [[ -n ${2:-} && $2 != "$WHITE" ]]; then
-		printf '^f%d^^c%s^%s^d^^f%d^' "$PAD" "$2" "$1" "$PAD"
+		printf '^c%s^%s^d^' "$2" "$1"
 	else
-		printf '^f%d^%s^f%d^' "$PAD" "$1" "$PAD"
+		printf '%s' "$1"
 	fi
 }
 
-# "NETWORK: <wifi name>", "NETWORK: WIRED" (ethernet wins when both are
-# up), yellow "NETWORK: CONNECTING", red "NETWORK: OFFLINE". From
-# NetworkManager; no item without it. The wifi name is NetworkManager's
-# connection name, which is the network's SSID unless renamed.
+# The wifi's signal in arcs, or a wired plug (ethernet wins when both are
+# up); yellow with "Connecting", red with "Offline". From NetworkManager; no
+# item without it. The network's name is in Settings > Wi-Fi.
 network() {
-	local line type state conn wifi= busy=0
+	local line type state wifi=0 busy=0
 	command -v nmcli >/dev/null || return 0
 	while IFS= read -r line; do
-		# TYPE:STATE:CONNECTION; only the name can hold an (escaped) colon
-		type=${line%%:*} line=${line#*:}
-		state=${line%%:*} conn=${line#*:}
-		conn=${conn//\\:/:} conn=${conn//\\\\/\\}
+		type=${line%%:*} state=${line#*:}
 		case $type:$state in
 		ethernet:connected*)
-			item "NETWORK: WIRED"
+			item "^iwired^"
 			return
 			;;
-		wifi:connected*) [[ -n $wifi ]] || wifi=$conn ;;
+		wifi:connected*) wifi=1 ;;
 		ethernet:connecting* | wifi:connecting*) busy=1 ;;
 		esac
-	done < <(nmcli -t -f TYPE,STATE,CONNECTION device 2>/dev/null)
-	if [[ -n $wifi ]]; then
-		item "NETWORK: ${wifi//^/}" # ^ would start bar markup
+	done < <(nmcli -t -f TYPE,STATE device 2>/dev/null)
+	if ((wifi)); then
+		item "^iwifi-$(signal)^"
 	elif ((busy)); then
-		item "NETWORK: CONNECTING" "$YELLOW"
+		item "^iwifi-none^^f6^Connecting" "$YELLOW"
 	else
-		item "NETWORK: OFFLINE" "$RED"
+		item "^ioffline^^f6^Offline" "$RED"
 	fi
 }
 
-# plugins/volume.sh: "VOLUME: 40%", red "VOLUME: MUTED"
+# The connected wifi's strength, as GNOME divides it. --rescan no: what
+# NetworkManager knows already, at once.
+signal() {
+	local line pct=
+	while IFS= read -r line; do
+		[[ $line == '*:'* ]] && pct=${line#*:} && break
+	done < <(nmcli -t -f IN-USE,SIGNAL device wifi list --rescan no 2>/dev/null)
+	if [[ ! $pct =~ ^[0-9]+$ ]]; then
+		echo excellent # connected, strength unknown
+	elif ((pct > 80)); then
+		echo excellent
+	elif ((pct > 55)); then
+		echo good
+	elif ((pct > 30)); then
+		echo ok
+	elif ((pct > 5)); then
+		echo weak
+	else
+		echo none
+	fi
+}
+
+# A speaker with more waves the louder it is; crossed out and red when muted.
 volume() {
 	local out vol
 	out=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null) || return 0
 	if [[ $out == *MUTED* ]]; then
-		item "VOLUME: MUTED" "$RED"
+		item "^ivolume-muted^" "$RED"
 		return
 	fi
 	vol=${out#Volume: }   # "0.40"
 	vol=${vol%% *}
 	[[ $vol =~ ^[0-9]+\.[0-9]+$ ]] || return 0
-	item "VOLUME: $((10#${vol/./}))%"
+	vol=$((10#${vol/./}))
+	if ((vol > 66)); then
+		item "^ivolume-high^"
+	elif ((vol > 33)); then
+		item "^ivolume-medium^"
+	else
+		item "^ivolume-low^"
+	fi
 }
 
-# plugins/battery.sh: "BATTERY: 80%", yellow "BATTERY: 80% +" on AC power,
-# red at 20% or less. Several batteries (ThinkPad BAT0 + BAT1) count as one.
+# A battery filled to its charge and the percentage: green, red at 20% or
+# less, with a bolt on AC power. Several batteries (ThinkPad BAT0 + BAT1) count as one.
 battery() {
 	local ps now=0 full=0 sum=0 n=0 ac=0 pct
 	for ps in "$POWER_SUPPLY"/*; do
@@ -116,19 +145,22 @@ battery() {
 	((pct > 100)) && pct=100
 
 	if ((ac)); then
-		item "BATTERY: ${pct}% +" "$YELLOW"
+		item "$(item "^b${pct}+^" "$GREEN")^f6^${pct}%"
 	elif ((pct <= 20)); then
-		item "BATTERY: ${pct}%" "$RED"
+		item "^b${pct}^^f6^${pct}%" "$RED"
 	else
-		item "BATTERY: ${pct}%"
+		item "$(item "^b${pct}^" "$GREEN")^f6^${pct}%"
 	fi
 }
 
 status() {
-	local date time
-	printf -v date '%(%A %d %B %Y)T' -1 # plugins/date.sh
-	printf -v time '%(%H:%M)T' -1       # plugins/clock.sh
-	printf '%s%s%s%s%s' "$(network)" "$(volume)" "$(battery)" "$(item "DATE: $date")" "$(item "TIME: $time")"
+	local date time i out=
+	printf -v date '%(%a %-d %b)T' -1
+	printf -v time '%(%H:%M)T' -1
+	for i in "$(network)" "$(volume)" "$(battery)" "$date" "$time"; do
+		[[ -n $i ]] && out+=${out:+^f$GAP^}$i
+	done
+	printf '%s' "$out"
 }
 
 if [[ ${1:-} == --once ]]; then
