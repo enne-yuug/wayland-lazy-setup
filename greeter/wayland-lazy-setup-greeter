@@ -52,7 +52,7 @@ fi
 {
 	printf '@define-color lock_bg #%s;\n' "$bg"
 	printf '@define-color lock_fg #F8F8F2;\n'
-	printf '@define-color lock_sel #28C840;\n'
+	printf '@define-color lock_sel #A6E22E;\n'
 	printf 'window { background-color: #%s; }\n' "$bg"
 	[ -n "$back" ] && printf 'window { background-image: url("file://%s"); }\n' "$back"
 	cat "$conf/wayland-lazy-setup.css"

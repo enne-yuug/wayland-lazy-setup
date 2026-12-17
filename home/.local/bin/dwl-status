@@ -24,7 +24,7 @@ set -u
 WHITE='#F8F8F2'
 RED='#F92672'
 YELLOW='#E6DB74'
-GREEN='#28C840' # the active workspace's
+GREEN='#A6E22E' # the active workspace's
 
 GAP=14       # between items
 INTERVAL=15  # seconds; sketchybar clock.sh update_freq=15

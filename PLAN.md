@@ -122,7 +122,7 @@ The x11 session took one long conversation, mostly spent working things out. Eve
   - **cmd-shift-N** moves the window to workspace N **and follows it**.
   - **Master area:** mfact 0.70, ±0.05, clamped to 0.05–0.95. One master.
   - **Workspaces:** 10 persistent workspaces, "1".."10".
-  - **Gaps and borders:** gaps 15 everywhere; border 5px (JankyBorders); focused border `#28C840`, others `#272822`. Same here (Monokai `#A6E22E` was tried on 10 Dec 2026 and didn't look like the Mac).
+  - **Gaps and borders:** gaps 15 everywhere; border 5px (JankyBorders); focused border `#28C840`, others `#272822`. Here the focused one is Monokai `#A6E22E` (17 Dec 2026: no point keeping the Mac's colours off a Mac; it was tried on 10 Dec and dropped for not looking like the Mac).
 - **Keys** (Super = Cmd):
   - From dwmac:
     - Return: terminal; q: close window
@@ -139,7 +139,7 @@ The x11 session took one long conversation, mostly spent working things out. Eve
   - The full annotated table is in x11-lazy-setup's `src/dwm/config.h` and `README.md`.
 - **`~/.config/sketchybar`:** the bar.
   - Size and colour: 32px high (40 since 17 Dec 2026), Monokai background `#272822`, text `#F8F8F2`, GoMono Nerd Font 10pt.
-  - Left: workspaces, selected one green `#28C840` with dark text. Same here. Only backgrounds follow the wallpaper; text and the other accents (launcher and file manager selection) stay classic Monokai, as nvim shows it, green `#A6E22E` (10 Dec 2026).
+  - Left: workspaces, selected one green `#28C840` with dark text. Here Monokai `#A6E22E` (since 17 Dec 2026) at 90%, as 62% looked desaturated over the dark bar, with dark text too. Only backgrounds follow the wallpaper; text and the other accents (launcher and file manager selection) stay classic Monokai, as nvim shows it, green `#A6E22E` (10 Dec 2026).
 - **nvim colour scheme:** load `monokai-pro-classic` by name. Newer monokai-pro.nvim (the pinned commit) makes `:colorscheme monokai-pro` force the `pro` palette and ignore `filter = "classic"`, which looked nothing like the Mac (found 10 Dec 2026).
   - Scale: 1 (1.25 was tried on 10 Dec 2026 and looked bad).
   - Right, left to right: `VOLUME: 40%`, `BATTERY: 80%`, `DATE: Monday 07 December 2026`, `TIME: 14:05`.

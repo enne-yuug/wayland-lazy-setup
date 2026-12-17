@@ -23,7 +23,7 @@ static const int gappx                     = 15; /* dwmac [gaps]: 15 everywhere 
 static const unsigned int snap             = 32; /* snap pixel */
 static const float rootcolor[]             = COLOR(0x1f201bff); /* under the wallpaper */
 static float bordercolor[]                 = COLOR(0x27282260); /* JankyBorders inactive BG1 0x60272822 */
-static float focuscolor[]                  = COLOR(0x28C840e6); /* JankyBorders active MACOS_GREEN at 90%, like the active workspace */
+static float focuscolor[]                  = COLOR(0xA6E22Ee6); /* Monokai green at 90%, like the active workspace */
 static const float urgentcolor[]           = COLOR(0xF92672ff); /* Monokai red: the border of a window asking for attention, and its workspace on the bar (patches/15-urgent.diff) */
 static const float fullscreen_bg[]         = {0.0f, 0.0f, 0.0f, 1.0f}; /* You can also use glsl colors */
 
@@ -44,10 +44,10 @@ static const int coarse_ppi                = 110;
 static uint32_t colors[][3]                = {
 	/*               fg          bg          border (unused) */
 	[SchemeNorm] = { 0xF8F8F2ff, 0x272822d9, 0 }, /* WHITE on BAR_COLOR at 85% (sketchybar 0xe6, 90%) */
-	[SchemeSel]  = { 0xF8F8F2ff, 0x28C8409e, 0 }, /* active workspace: a MACOS_GREEN pill at 62%, a little of the bar's dark glass showing through so it reads as part of the bar, pressed in (bar_pill, bar_inset below); WHITE on it */
+	[SchemeSel]  = { 0x272822ff, 0xA6E22Ee6, 0 }, /* active workspace: a Monokai green pill at 90%, as any clearer and the dark bar dulls it, pressed in (bar_pill, bar_inset below); dark text on it, as white is too faint */
 };
-/* The bar's background and bordercolor follow the wallpaper; text stays
- * Monokai and the two greens MACOS_GREEN, as on the Mac: ~/.local/bin/wallpaper writes this file, relative to
+/* The bar's background and bordercolor follow the wallpaper; text and
+ * the two greens stay Monokai: ~/.local/bin/wallpaper writes this file, relative to
  * $XDG_CACHE_HOME or ~/.cache, and dwl rereads it whenever it changes
  * (patches/09-theme.diff). Lines "key #rrggbb[aa]", keys bar-bg, bar-fg,
  * sel-bg, sel-fg, border-focus, border-normal; missing ones keep these. */

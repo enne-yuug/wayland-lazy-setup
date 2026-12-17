@@ -44,7 +44,7 @@ configuration {
 	bg-alt:   #3e3d32ff;
 	fg:       #f8f8f2ff;
 	fg-dim:   #75715eff;
-	sel:      #28c840ca; /* MACOS_GREEN at 79%: the bar's 90% scaled as bg is (85% to 75%) */
+	sel:      #a6e22eca; /* Monokai green at 79%: the bar's 90% scaled as bg is (85% to 75%) */
 	sel-fg:   #272822ff;
 	urgent:   #f92672ff;
 

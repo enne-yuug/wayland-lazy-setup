@@ -5,7 +5,7 @@
  * in step with it. /usr/local/bin/wayland-lazy-setup-greeter puts the
  * wallpaper's colours in front of this file, under the lock screen's names
  * (lock_bg, the bar's colour for that wallpaper; lock_fg, its text;
- * lock_sel, MACOS_GREEN), with the blurred, darkened wallpaper as the
+ * lock_sel, Monokai green), with the blurred, darkened wallpaper as the
  * window's background, so this file only uses those names.
  *
  * Depth comes from light falling from above: the disc is lit at the top,

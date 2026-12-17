@@ -4,9 +4,8 @@
 # manager (Thunar) and the settings tools (blueman, pavucontrol,
 # nm-connection-editor), and Firefox (with Pywalfox). Text and accents stay
 # classic Monokai, as nvim shows it (monokai-pro-classic): white text,
-# comment-grey dim text, and green selections. The selected workspace and
-# the focused window's border are the Mac's: sketchybar's and JankyBorders'
-# MACOS_GREEN #28C840.
+# comment-grey dim text, and its green #A6E22E for selections, the
+# selected workspace and the focused window's border.
 #
 #   wallpaper           at login (dwl-startup runs this): the chosen image,
 #                       or if none is chosen, the one the login screen
@@ -335,18 +334,17 @@ colors() {
 			printf "\tbg-alt: %sff;\n", bgalt
 			printf "\tfg:     %sff;\n", fg
 			printf "\tfg-dim: %sff;\n", dim
-			printf "\tsel:    %sca; /* MACOS_GREEN at 79%%: the bar 90%% scaled as bg is (85%% to 75%%) */\n", "#28c840"
+			printf "\tsel:    %sca; /* Monokai green at 79%%: the bar 90%% scaled as bg is (85%% to 75%%) */\n", sel
 			printf "\tsel-fg: %sff;\n", bg
 			printf "}\n"
 			# dwl: the bar like the launcher, the selected workspace and the
-			# focused window border in MACOS_GREEN as on the Mac (sketchybar,
-			# JankyBorders), the other borders in
+			# focused window border in the same green, the other borders in
 			# the bar colour at 38% (like 0x27282260 in config.h)
 			printf "bar-bg        %sd9\n", bg >dwl
 			printf "bar-fg        %sff\n", fg >dwl
-			printf "sel-bg        %s9e\n", "#28c840" >dwl # 62%: some of the bar shows through, pressed in (config.h bar_inset)
-			printf "sel-fg        %sff\n", fg >dwl
-			printf "border-focus  %se6\n", "#28c840" >dwl # 90%
+			printf "sel-bg        %se6\n", sel >dwl # 90%, like the border: any clearer and the dark bar dulls it; pressed in (config.h bar_inset)
+			printf "sel-fg        %sff\n", bg >dwl # dark, as in the launcher: white is too faint on it
+			printf "border-focus  %se6\n", sel >dwl # 90%
 			printf "border-normal %s60\n", bg >dwl
 			# for the file manager: background, alternate, text, dim text, accent
 			printf "%s %s %s %s %s\n", bg, bgalt, fg, dim, sel >pal
