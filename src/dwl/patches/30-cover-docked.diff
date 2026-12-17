@@ -1,0 +1,113 @@
+cover-docked: no black right after the first frame with a monitor plugged in
+
+kanshi puts the monitors in place as soon as dwl is up, which sets the mode of
+every one again, and with it wlroots' "max bpc" of 8: all of them, the
+laptop's screen too, went off and on (2.7 seconds). So the value found at
+the start (25-boot-cover.diff) is kept for good, for each connector, not only
+in the first commit. And the first commit keeps the mode the monitor is in,
+if the kernel was told one (video=), rather than the preferred one.
+---
+diff --git a/dwl.c b/dwl.c
+index 4e369a4..1e52849 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -543,9 +543,10 @@ static struct wl_event_loop *event_loop;
+ static char *cover; /* the directory of the cover's pictures, see coverup() */
+ static struct wl_event_source *cover_timer;
+ static struct {
+-	uint32_t conn, prop; /* 0 when there's nothing to keep */
++	uint32_t conn, prop;
+ 	uint64_t value;
+-} keepbpc; /* a connector's "max bpc" to leave alone, see coverbpc() */
++} keepbpc[8]; /* connectors' "max bpc" to leave alone, see coverbpc() */
++static size_t nkeepbpc;
+ static struct wlr_backend *backend;
+ static struct wlr_scene *scene;
+ static struct wlr_scene_tree *layers[NUM_LAYERS];
+@@ -1871,28 +1872,34 @@ coverbpc(struct wlr_output *output)
+ 	 * The kernel starts it at the highest there is, and any change to it makes
+ 	 * the kernel turn the monitor off and on again (2.5 s on a laptop panel),
+ 	 * even when the mode is the one already set and the panel only takes 8.
+-	 * So note the value it has, for drmModeAtomicAddProperty() below to keep
+-	 * in the first commit. */
++	 * So note the value it has, for drmModeAtomicAddProperty() below to keep:
++	 * in the first commit, and in every later one, as kanshi's, which puts the
++	 * monitors in place right after, sets the mode of all of them again. */
+ 	drmModeObjectProperties *props;
+ 	drmModePropertyRes *prop;
+ 	uint32_t i, id;
++	size_t k;
+ 	int fd;
+ 
+-	if (!wlr_output_is_drm(output)
++	if (nkeepbpc == LENGTH(keepbpc) || !wlr_output_is_drm(output)
+ 			|| (fd = wlr_backend_get_drm_fd(output->backend)) < 0)
+ 		return;
+ 	id = wlr_drm_connector_get_id(output);
++	for (k = 0; k < nkeepbpc; k++)
++		if (keepbpc[k].conn == id)
++			return;
+ 	if (!(props = drmModeObjectGetProperties(fd, id, DRM_MODE_OBJECT_CONNECTOR)))
+ 		return;
+-	for (i = 0; i < props->count_props && !keepbpc.prop; i++) {
++	for (i = 0; i < props->count_props && k == nkeepbpc; i++) {
+ 		if (!(prop = drmModeGetProperty(fd, props->props[i])))
+ 			continue;
+ 		if (!strcmp(prop->name, "max bpc")) {
+-			keepbpc.conn = id;
+-			keepbpc.prop = prop->prop_id;
+-			keepbpc.value = props->prop_values[i];
++			keepbpc[k].conn = id;
++			keepbpc[k].prop = prop->prop_id;
++			keepbpc[k].value = props->prop_values[i];
++			nkeepbpc++;
+ 			wlr_log(WLR_DEBUG, "cover: keeping max bpc %d on %s",
+-					(int)keepbpc.value, output->name);
++					(int)keepbpc[k].value, output->name);
+ 		}
+ 		drmModeFreeProperty(prop);
+ 	}
+@@ -2073,9 +2080,10 @@ drmModeAtomicAddProperty(drmModeAtomicReqPtr req, uint32_t object_id,
+ 		uint32_t property_id, uint64_t value)
+ {
+ 	/* libdrm's function, which wlroots calls: the program's own comes first.
+-	 * The same but for the one value coverbpc() keeps. */
++	 * The same but for the values coverbpc() keeps. */
+ 	static int (*add)(drmModeAtomicReqPtr, uint32_t, uint32_t, uint64_t);
+ 	void *lib;
++	size_t k;
+ 
+ 	if (!add) {
+ 		if (!(lib = dlopen("libdrm.so.2", RTLD_LAZY)))
+@@ -2084,8 +2092,9 @@ drmModeAtomicAddProperty(drmModeAtomicReqPtr req, uint32_t object_id,
+ 		if (!add)
+ 			die("libdrm: no drmModeAtomicAddProperty");
+ 	}
+-	if (keepbpc.prop && object_id == keepbpc.conn && property_id == keepbpc.prop)
+-		value = keepbpc.value;
++	for (k = 0; k < nkeepbpc; k++)
++		if (object_id == keepbpc[k].conn && property_id == keepbpc[k].prop)
++			value = keepbpc[k].value;
+ 	return add(req, object_id, property_id, value);
+ }
+ 
+@@ -2140,7 +2149,10 @@ createmon(struct wl_listener *listener, void *data)
+ 	/* Some monitors disconnect when they are turned off and reconnect shortly
+ 	 * after, so keep outputs that were turned off disabled. */
+ 	if (!monoff(wlr_output)) {
+-		wlr_output_state_set_mode(&state, wlr_output_preferred_mode(wlr_output));
++		/* With the cover, the mode the monitor is in already, whichever it is:
++		 * changing it is a moment of black */
++		wlr_output_state_set_mode(&state, cover && wlr_output->current_mode
++				? wlr_output->current_mode : wlr_output_preferred_mode(wlr_output));
+ 		wlr_output_state_set_enabled(&state, 1);
+ 		if (cover && (buf = coverbuffer(
+ 				state.mode ? state.mode->width : wlr_output->width,
+@@ -2156,7 +2168,6 @@ createmon(struct wl_listener *listener, void *data)
+ 		state.committed &= ~(uint32_t)WLR_OUTPUT_STATE_BUFFER;
+ 		wlr_output_commit_state(wlr_output, &state);
+ 	}
+-	keepbpc.prop = 0;
+ 	wlr_output_state_finish(&state);
+ 
+ 	/* The bar: a translucent buffer with the cached blur of the background

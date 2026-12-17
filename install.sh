@@ -894,6 +894,38 @@ skip_boot_menu() {
 	as_root sh -c 'touch "$1" && sed -i "/^[[:space:]]*timeout[[:space:]]/d" "$1" && echo "timeout 0" >>"$1"' sh "$conf"
 }
 
+# monitor_mode CMDLINE: a plugged-in monitor whose folder in machines/ has a
+# "mode" starts in it (video=PORT:MODE on the kernel command line), as changing
+# it once the desktop is up blanks the monitor. The kernel goes by port, not by
+# monitor, so this is only for the port it's on now; moved to another, the
+# old one's goes. A video= for that port with anything else in it is left alone.
+# Returns 0 if the file was changed.
+monitor_mode() {
+	local cmdline=$1 dir model mode edid port status=1
+	for dir in "$REPO"/machines/*/; do
+		[[ -r $dir/monitor && -r $dir/mode ]] || continue
+		model=$(head -n 1 "$dir/monitor")
+		mode=$(head -n 1 "$dir/mode")
+		if [[ ! $mode =~ ^[0-9]+x[0-9]+@[0-9]+$ ]]; then
+			warn "$dir/mode: not WIDTHxHEIGHT@HZ: $mode"
+			continue
+		fi
+		for edid in "${DRM_DIR:-/sys/class/drm}"/card*-*/edid; do # override for testing
+			grep -a -q -F -- "$model" "$edid" 2>/dev/null || continue
+			grep -qxF "${mode%@*}" "${edid%/*}/modes" || continue
+			port=$(basename "${edid%/*}")
+			port=${port#card*-}
+			grep -Eq "(^| )video=$port:" "$cmdline" && break
+			info "  $cmdline: video=$port:$mode ($model)"
+			as_root sed -i -E -e "1s/(^| )video=[^ :]+:$mode( |\$)/\2/" \
+				-e "1s/[[:space:]]*\$/ video=$port:$mode/" "$cmdline"
+			status=0
+			break
+		done
+	done
+	return "$status"
+}
+
 # setup_splash: the disk password screen (splash/): plymouth, with a theme
 # that looks like the lock screen, asks for the LUKS password instead of the
 # text console, and its picture stays up until the desktop is there
@@ -1003,6 +1035,7 @@ EOF
 		as_root sed -i "1s/[[:space:]]*\$/ $word/" "$cmdline"
 		changed=1
 	done
+	if monitor_mode "$cmdline"; then changed=1; fi
 	if ! grep -Eq '^HOOKS=.*wayland-lazy-setup-splash plymouth ' "$conf"; then
 		info "  $conf: the plymouth hook"
 		as_root sed -i -e '/^HOOKS=/{s/ wayland-lazy-setup-splash//;s/ plymouth\([ )]\)/\1/;s/ \(block\|encrypt\)\([ )]\)/ wayland-lazy-setup-splash plymouth \1\2/}' "$conf"

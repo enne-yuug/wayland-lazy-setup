@@ -39,3 +39,15 @@ gets plain sRGB.
 | folder | monitor | profile |
 |---|---|---|
 | `viewsonic-vx3276-qhd` | ViewSonic VX3276-QHD, 32" 1440p IPS | Not measured: made from its EDID (`scripts/edid-icc.py`), as no measured one turned up on 16 Dec 2026 |
+
+A `mode` file (`WIDTHxHEIGHT@HZ`) next to `monitor` is the mode it should be in
+from the start, the same one as in Displays. If the monitor is plugged in when
+`install.sh` runs, it puts `video=PORT:MODE` in `/etc/kernel/cmdline` and
+rebuilds the boot image, so the disk password screen is in that mode already
+and the desktop doesn't have to change it, which blanks the monitor. Only on
+machines with the disk password screen (`splash/`).
+
+The kernel goes by port, not by monitor: another monitor on that port without
+the mode may stay black until the desktop is there (the laptop's screen still
+works). To undo it, delete the `mode` file and the `video=` word, then run
+`sudo mkinitcpio -P`. On another port, run `install.sh` again.
