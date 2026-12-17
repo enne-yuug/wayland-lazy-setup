@@ -283,6 +283,8 @@ system/                     mirrors /: mimeapps.list, cache-wallpapers.{path,ser
                             the Settings entry for rofi (usr/local/share/
                             applications/)
 scripts/nvim-bootstrap.lua  headless first run of nvim (used by install.sh)
+scripts/add-us-disk-password  once, by hand: the disk password typed on a US keyboard works
+                            too, as the disk password screen reads every keyboard as UK
 image/build.sh              live ISO (archiso releng + install.sh --root)
 image/live-packages.txt     image-only desktop extras (none now)
 out/                        built ISOs (git-ignored)
