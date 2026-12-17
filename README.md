@@ -8,6 +8,10 @@ the terminal are translucent with the wallpaper blurred behind them, and
 windows have rounded corners and shadows. One script installs it on a running
 machine or into an image root.
 
+![The desktop on both monitors: nvim, Firefox, and Claude Code in a terminal calling me a dumbass](docs/screenshot.png)
+
+*Moments after I had to ask Claude how to take a screenshot in my own setup.*
+
 ## Install
 
 On an Arch machine, as the user who will use the desktop:
@@ -291,6 +295,7 @@ home/                       mirrors $HOME: .zprofile, .zshrc, .p10k.zsh,
                             lock,settings,displays,wifi,cache-wallpapers,artwork,
                             screenshot},
                             .local/share/applications/{wallpaper-art,screenshot,network.cycles.wdisplays}.desktop
+docs/                       the screenshot above
 wallpapers/                 the default wallpapers and credits.tsv, copied to ~/wallpapers
 splash/                     the disk password screen: plymouth theme, initramfs hook,
                             and what prepares its wallpaper
