@@ -10,5 +10,5 @@ ImageDir=/usr/share/plymouth/themes/wayland-lazy-setup
 ScriptFile=/usr/share/plymouth/themes/wayland-lazy-setup/wayland-lazy-setup.script
 # for plymouth's own messages, if it ever has any: the plymouth mkinitcpio
 # hook adds them
-Font=GoMono Nerd Font
-MonospaceFont=GoMono Nerd Font
+Font=IntoneMono Nerd Font
+MonospaceFont=IntoneMono Nerd Font

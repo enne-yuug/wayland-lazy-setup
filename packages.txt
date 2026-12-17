@@ -62,8 +62,8 @@ piper               # gaming mouse buttons, stored in the mouse itself (libratba
 modemmanager        # mobile broadband / SIM cards (enabled by install.sh)
 polkit-gnome        # asks for your password when a setting needs root (dwl-startup)
 
-# --- fonts: GoMono Nerd Font is the Mac's terminal/bar font
-ttf-go-nerd
+# --- fonts: IntoneMono Nerd Font (Intel One Mono) is the terminal, bar and UI font
+ttf-intone-nerd
 noto-fonts
 noto-fonts-emoji
 

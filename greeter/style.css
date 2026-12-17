@@ -18,7 +18,7 @@ window {
 	background-position: center;
 	background-repeat: no-repeat;
 	color: @lock_fg;
-	font-family: "GoMono Nerd Font";
+	font-family: "IntoneMono Nerd Font";
 }
 
 /* the date over a big clock */
@@ -86,7 +86,7 @@ window {
 menu, .menu {
 	background-color: @lock_bg;
 	color: @lock_fg;
-	font-family: "GoMono Nerd Font";
+	font-family: "IntoneMono Nerd Font";
 }
 menuitem:hover {
 	background-color: @lock_sel;

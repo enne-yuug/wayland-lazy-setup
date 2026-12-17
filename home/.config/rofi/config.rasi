@@ -48,7 +48,7 @@ configuration {
 	sel-fg:   #272822ff;
 	urgent:   #f92672ff;
 
-	font:             "GoMono Nerd Font 10";
+	font:             "IntoneMono Nerd Font 10";
 	background-color: transparent;
 	text-color:       @fg;
 	border:           0;

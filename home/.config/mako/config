@@ -3,7 +3,7 @@
 # behind them (patches/08-layerfx.diff). Started by dwl-startup. Without a
 # notification daemon, programs like blueman fall back to a dialog window
 # that stays until it's closed by hand.
-font=GoMono Nerd Font 10
+font=IntoneMono Nerd Font 10
 background-color=#272822d9
 text-color=#F8F8F2
 border-color=#28C840e6

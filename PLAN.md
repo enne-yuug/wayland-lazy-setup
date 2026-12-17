@@ -195,7 +195,7 @@ The x11 session took one long conversation, mostly spent working things out. Eve
   - `naturalscrolltrackpad`: stock `natural_scrolling` also flips mouse wheels.
 - **Global input settings:** `accel_profile` applies to every pointer, so flat for mice and adaptive for TrackPoints needs `perinputconfig` (not tested on v0.9) or a small edit in `createpointer()`.
 - **Shifted keys:** ~~a shifted binding needs the shifted keysym~~. Obsolete: dwl main matches the unshifted (level 1) keysym too, so Super+Shift+1 is `XKB_KEY_1` and Super+Shift+minus is `XKB_KEY_minus`. Keep dwl's Ctrl+Alt+F1..F12 VT switching.
-- **Bar fonts:** the bar uses fcft font strings like `"GoMono Nerd Font:size=10"`.
+- **Bar fonts:** the bar uses fcft font strings like `"IntoneMono Nerd Font:size=10"`.
 - **Checked in the wayland session:**
   - wmenu has no height option (always font height + 2), so `src/wmenu/patches/01-lineheight.diff` adds `-H`. Colours are `-N/-n/-M/-m/-S/-s` with `RRGGBB[AA]`.
   - foot sets `COLORTERM=truecolor` itself.
