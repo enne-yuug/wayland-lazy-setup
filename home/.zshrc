@@ -41,7 +41,7 @@ compinit
 
 # Vi mode
 bindkey -v
-KEYTIMEOUT=100
+KEYTIMEOUT=30
 bindkey -M viins 'jk' vi-cmd-mode
 
 function zle-keymap-select {
