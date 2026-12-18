@@ -12,6 +12,8 @@ machine or into an image root.
 
 *Moments after I had to ask Claude how to take a screenshot in my own setup.*
 
+*Claude was being generous in the screenshot, this setup is almost entirely vibecoded so use at your own peril*
+
 ## Install
 
 On an Arch machine, as the user who will use the desktop:
