@@ -59,6 +59,11 @@
 	background-color: transparent !important;
 }
 
+/* no line between the tabs and the address bar */
+#nav-bar {
+	border-top-style: none !important;
+}
+
 /* the address bar and the selected tab: a little lighter than the glass. Open,
  * the address bar is over the page with its results, so it stays opaque */
 #urlbar:not([open]) > .urlbar-background,
