@@ -31,8 +31,11 @@ fi
 # logind's default), and swayidle holds the sleep back until `lock` has
 # locked the screen (-w), so the programs wait behind the lock and a
 # finger or your password brings you back to them. Also when something else locks the
-# session (loginctl lock-session). dwl stops it on exit, with the rest.
-swayidle -w before-sleep lock lock lock &
+# session: logind when the lid closes with a monitor plugged in
+# (/etc/systemd/logind.conf.d), or loginctl lock-session. And after
+# 10 minutes (600 s) without a key or the mouse, unless a program holds it off, as
+# Firefox does while a video plays. dwl stops it on exit, with the rest.
+swayidle -w timeout 600 lock before-sleep lock lock lock &
 
 # The monitors where `displays` (Settings > Displays) last put them, whenever
 # one is plugged in
