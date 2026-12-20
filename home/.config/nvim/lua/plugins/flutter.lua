@@ -35,7 +35,7 @@ return {
         "-e",
         "sh",
         "-c",
-        "cd " .. root .. " && flutter run " .. flavor .. "; exec $SHELL",
+        "cd " .. vim.fn.shellescape(root) .. " && flutter run " .. flavor .. "; exec $SHELL",
       }, { detach = true })
     end, { nargs = "?" })
 
