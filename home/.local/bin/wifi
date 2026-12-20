@@ -12,11 +12,16 @@
 
 set -u
 
+# A network's name is whatever someone nearby typed into a router, so it's
+# never an option, markup (rofi's -mesg is Pango's) or another connection's name
+markup() { # markup TEXT: as it is, in -mesg
+	printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'
+}
 say() { # say MESSAGE: show it until a key is pressed
 	rofi -e "$1" >/dev/null 2>&1
 }
 password() { # password SSID: ask for it; empty if cancelled
-	rofi -dmenu -password -l 0 -p "password" -mesg "Wi-Fi password for $1" \
+	rofi -dmenu -password -l 0 -p "password" -mesg "Wi-Fi password for $(markup "$1")" \
 		-theme-str 'window { height: 140px; } listview { enabled: false; }' </dev/null
 }
 
@@ -29,6 +34,17 @@ networks() {
 		sed 's/\\:/\x01/g' |
 		awk -F: '$3 != "" && !seen[$3]++ { print $1 "|" $2 "|" $3 }' |
 		sed 's/\x01/:/g' | sort -t'|' -k1,1nr
+}
+
+# saved SSID: the UUID of its saved connection, if there is one. By UUID, as a
+# VPN may have the same name
+saved() {
+	nmcli -t -f UUID,TYPE,NAME connection show | name=$1 awk '{
+		i = index($0, ":"); uuid = substr($0, 1, i - 1); rest = substr($0, i + 1)
+		i = index(rest, ":"); type = substr(rest, 1, i - 1); n = substr(rest, i + 1)
+		gsub(/\\:/, ":", n)
+		if (type == "802-11-wireless" && n == ENVIRON["name"]) { print uuid; exit }
+	}'
 }
 
 rescan=auto
@@ -61,7 +77,7 @@ while :; do
 			mark = $3 == cur ? "" : " "
 			print bars "  " lock "  " mark "  " $3
 		}'
-	} | rofi -dmenu -i -no-custom -format i -p "wifi" ${current:+-mesg "Connected to $current"}) || exit 0
+	} | rofi -dmenu -i -no-custom -format i -p "wifi" ${current:+-mesg "Connected to $(markup "$current")"}) || exit 0
 
 	if [ "$row" -lt "$nact" ]; then
 		case $(printf '%s\n' "$actions" | sed -n "$((row + 1))p") in
@@ -72,7 +88,7 @@ while :; do
 			sleep 3 # give it a moment to find the networks
 			;;
 		*"Disconnect from "*)
-			nmcli connection down id "$current" >/dev/null 2>&1
+			nmcli connection down uuid "$(saved "$current")" >/dev/null 2>&1
 			exit 0
 			;;
 		*"Look again") rescan=yes ;;
@@ -87,13 +103,14 @@ while :; do
 	[ "$ssid" = "$current" ] && exit 0
 
 	# used before: its saved connection, with its saved password
-	if nmcli -t -f NAME connection show | grep -qxF "$ssid"; then
-		nmcli connection up id "$ssid" >/dev/null 2>&1 && exit 0
+	uuid=$(saved "$ssid")
+	if [ -n "$uuid" ]; then
+		nmcli connection up uuid "$uuid" >/dev/null 2>&1 && exit 0
 		# the saved password is wrong now (or never was saved): ask again
 		pw=$(password "$ssid")
 		[ -n "$pw" ] || exit 0
-		nmcli connection modify id "$ssid" wifi-sec.psk "$pw" >/dev/null 2>&1 &&
-			nmcli connection up id "$ssid" >/dev/null 2>&1 && exit 0
+		nmcli connection modify uuid "$uuid" wifi-sec.psk "$pw" >/dev/null 2>&1 &&
+			nmcli connection up uuid "$uuid" >/dev/null 2>&1 && exit 0
 		say "Couldn't connect to $ssid"
 		exit 1
 	fi
@@ -109,7 +126,8 @@ while :; do
 		[ -n "$pw" ] || exit 0
 		err=$(nmcli device wifi connect "$ssid" password "$pw" 2>&1) && exit 0
 		# a wrong password leaves a connection behind that would never work
-		nmcli connection delete id "$ssid" >/dev/null 2>&1
+		uuid=$(saved "$ssid")
+		[ -z "$uuid" ] || nmcli connection delete uuid "$uuid" >/dev/null 2>&1
 		;;
 	esac
 	say "Couldn't connect to $ssid: ${err#Error: }"
