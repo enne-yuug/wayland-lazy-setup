@@ -41,12 +41,22 @@ configuration {
 /* Fallback: Monokai, as in src/dwl/config.h and nvim */
 * {
 	bg:       #272822bf; /* BAR_COLOR at 75%, a little clearer than the bar */
-	bg-alt:   #3e3d32ff;
 	fg:       #f8f8f2ff;
 	fg-dim:   #75715eff;
 	sel:      #a6e22eca; /* Monokai green at 79%: the bar's 90% scaled as bg is (85% to 75%) */
 	sel-fg:   #272822ff;
 	urgent:   #f92672ff;
+
+	/* pressed in, like the bar's wells and Firefox's tabs and address bar
+	 * (firefox/userChrome.css): dark, with a shadow from the upper edge and
+	 * a faint lit edge below. rofi has no inner shadows, so it's a gradient:
+	 * its colours are spread evenly from top to bottom, and the clear ones
+	 * keep the shadow in the top third. sel-shade is the selected row's,
+	 * lighter, and a little darker at the very bottom */
+	well:       #00000040;
+	lip:        #ffffff12;
+	well-shade: linear-gradient(to bottom, #00000099, #0000004d, #0000001f, #00000008, #00000000, #00000000, #00000000, #00000000, #00000000, #00000000, #00000000);
+	sel-shade:  linear-gradient(to bottom, #00000073, #0000003b, #00000017, #00000006, #00000000, #00000000, #00000000, #00000000, #00000000, #00000000, #00000026);
 
 	font:             "IntoneMono Nerd Font 10";
 	background-color: transparent;
@@ -55,7 +65,7 @@ configuration {
 	border-color:     @sel;
 }
 
-/* the wallpaper's colours (bg, bg-alt, fg, fg-dim, sel, sel-fg) over the
+/* the wallpaper's colours (bg, fg, fg-dim, sel, sel-fg) over the
  * ones above; rofi skips the import while the file doesn't exist */
 @import "~/.cache/wayland-lazy-setup/colors.rasi"
 
@@ -82,7 +92,10 @@ inputbar {
 	spacing:          10px;
 	padding:          6px 10px;
 	border-radius:    6px;
-	background-color: @bg-alt;
+	border:           0 0 1px 0;
+	border-color:     @lip;
+	background-color: @well;
+	background-image: @well-shade;
 	children:         [ "prompt", "entry" ];
 }
 prompt {
@@ -119,8 +132,8 @@ element alternate.active  { background-color: transparent; text-color: @sel; }
 element normal.urgent,
 element alternate.urgent  { background-color: transparent; text-color: @urgent; }
 element selected.normal,
-element selected.active   { background-color: @sel; text-color: @sel-fg; }
-element selected.urgent   { background-color: @urgent; text-color: @sel-fg; }
+element selected.active   { background-color: @sel; background-image: @sel-shade; text-color: @sel-fg; }
+element selected.urgent   { background-color: @urgent; background-image: @sel-shade; text-color: @sel-fg; }
 
 element-icon {
 	size:   20px;
@@ -136,7 +149,9 @@ element-text {
 textbox {
 	padding:          8px;
 	border-radius:    6px;
-	background-color: @bg-alt;
+	border:           0 0 1px 0;
+	border-color:     @lip;
+	background-color: @well;
 }
 error-message {
 	padding:          10px;

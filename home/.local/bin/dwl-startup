@@ -47,6 +47,10 @@ wallpaper --follow &
 
 # Notifications (~/.config/mako): top right, gone after 5 seconds. Without
 # a notification daemon blueman and others open dialog windows instead.
+# Its config includes the wallpaper's colour, and without that file mako
+# doesn't start: empty until `wallpaper` has written it
+colours=${XDG_CACHE_HOME:-$HOME/.cache}/wayland-lazy-setup
+mkdir -p "$colours" && : >>"$colours/mako"
 mako &
 
 # USB sticks and SD cards mount themselves when plugged in, with a

@@ -1,13 +1,14 @@
 # mako: notifications (Bluetooth connected, USB stick mounted, ...), in the
 # top right corner below the bar, in the bar's colours with dwl's blur
-# behind them (patches/08-layerfx.diff). Started by dwl-startup. Without a
+# behind them (patches/08-layerfx.diff), and no border, like the launcher. Started by dwl-startup. Without a
 # notification daemon, programs like blueman fall back to a dialog window
 # that stays until it's closed by hand.
 font=IntoneMono Nerd Font 10
 background-color=#272822d9
+# the wallpaper's colour over that one (~/.local/bin/wallpaper writes it)
+include=~/.cache/wayland-lazy-setup/mako
 text-color=#F8F8F2
-border-color=#A6E22Ee6
-border-size=2
+border-size=0
 border-radius=10
 padding=10,14
 outer-margin=15
@@ -19,6 +20,7 @@ default-timeout=5000
 ignore-timeout=1
 
 [urgency=critical]
-# low battery and the like stay until clicked
+# low battery and the like stay until clicked, and have a red border
+border-size=2
 border-color=#F92672ff
 default-timeout=0
