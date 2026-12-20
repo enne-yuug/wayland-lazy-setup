@@ -1,0 +1,22 @@
+vt-repeat: a held Ctrl+Alt+F<n> doesn't go on switching consoles
+
+Upstream's 666a0c4 (mellen, 15 Dec 2026), which is newer than the pin: dwl
+never saw the key come up after the switch, so it repeated it for ever and
+pulled the screen back to the other console. Drop this patch once the pin is
+past it.
+---
+diff --git a/dwl.c b/dwl.c
+index 3116d99..d9363e5 100644
+--- a/dwl.c
++++ b/dwl.c
+@@ -3507,7 +3507,9 @@ int
+ keyrepeat(void *data)
+ {
+ 	KeyboardGroup *group = data;
+-	if (locked || group->wlr_group->keyboard.repeat_info.rate <= 0)
++	/* a vt switch takes the keyboard mid-press and the release never arrives */
++	if (locked || group->wlr_group->keyboard.repeat_info.rate <= 0
++			|| (session && !session->active))
+ 		return 0;
+ 
+ 	wl_event_source_timer_update(group->key_repeat_source,
