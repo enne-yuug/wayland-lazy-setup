@@ -576,7 +576,7 @@ place_unit() {
 	local rel=$1 src=$REPO/home/$1 dst=$TARGET_HOME/$1
 	mkdir_home "$(dirname "$dst")"
 	if ((COPY)); then
-		if [[ ! -L $dst && -e $dst ]] && diff -r -q "$src" "$dst" >/dev/null 2>&1; then
+		if [[ ! -L $dst && -e $dst ]] && diff -r -q -x bookmarks "$src" "$dst" >/dev/null 2>&1; then
 			return # same content
 		fi
 		if [[ -L $dst || -e $dst ]]; then
@@ -588,6 +588,9 @@ place_unit() {
 		fi
 		info "  copy $rel"
 		as_home cp -R "$src" "$dst"
+		# this machine's own, not in git (.gitignore): the folders Thunar's
+		# sidebar has, which are nobody's business on an image
+		[[ $rel != .config/gtk-3.0 ]] || as_home rm -f "$dst/bookmarks"
 	else
 		[[ -L $dst && $(readlink "$dst") == "$src" ]] && return
 		if [[ -L $dst || -e $dst ]]; then
