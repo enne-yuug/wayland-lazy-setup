@@ -5,6 +5,8 @@
 # environment.
 typeset -U path PATH
 path=("$HOME/.local/bin" $path)
+# Flutter SDK, where there is one (a git clone, updated with `flutter upgrade`)
+[[ -d $HOME/flutter/bin ]] && path=("$HOME/flutter/bin" $path)
 export PATH
 
 # Installed machines log in at the login screen, whose "dwl" session runs
