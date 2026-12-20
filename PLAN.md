@@ -81,13 +81,13 @@ Use the same interface as x11-lazy-setup:
 
 - Legacy BIOS boot for Libreboot units (SeaBIOS/GRUB payload, not UEFI). releng's ISO already boots BIOS via syslinux.
 
-## Next: the pressed-in look everywhere (asked for 20 Dec 2026; launcher and notifications done)
+## The pressed-in look everywhere (asked for 20 Dec 2026; done, but the login and disk password screens still to be looked at)
 
 The bar's wells (`bar_well*` in `src/dwl/config.h`) and Firefox's tabs and address bar (`firefox/userChrome.css`) look pressed in; these should match:
 
 1. **rofi** (`home/.config/rofi/config.rasi`): done 20 Dec 2026. Its themes have no inner shadows, so the shadow is a `linear-gradient` with many evenly spread colours, clear below the top third. The search field and message boxes are wells, the selected row green and pressed in; the other rows stay plain (the user chose that over a well for every row).
 2. **Notifications** (`home/.config/mako/config`): done 20 Dec 2026. mako only does flat colours and borders, so they match the launcher's box instead: no border, except red on critical ones. Background from the wallpaper, through `~/.cache/wayland-lazy-setup/mako` (`wallpaper` writes it and runs `makoctl reload`). mako doesn't start if an included file is missing, so `dwl-startup` makes an empty one first.
-3. **Lock screens**: the lock screen (`home/.config/hyprlock/`, its panel is `panel.svg`), and the login screen (`greeter/style.css`), which is styled like it. The disk password screen (`splash/`) hands over to the desktop, so check whether it should change with them.
+3. **Lock screens**: done 20 Dec 2026. The password field lost its outline and has Firefox's shadow and lit edge; the raised disc stays. The lock and disk password screens share `home/.config/hyprlock/panel.svg`; the login screen has the same in `greeter/style.css`. The last two need `install.sh`, and the user to look.
 
 What the user settled on in Firefox: inactive things are dark wells (25% black there) with a shadow from the top edge and only a faint lit edge below (7%); the active one is Monokai green `#A6E22E` at 90% with dark text; no grey boxes or extra borders; text centred. Show pictures before it goes live: `home/` is linked, so work on a copy. `scripts/shot` should do for rofi and mako; the lock and login screens need the user to look.
 

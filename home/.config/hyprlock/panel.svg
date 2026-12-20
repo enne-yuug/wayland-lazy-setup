@@ -46,11 +46,10 @@
   <use href="#padlock" fill="@fg@" stroke="@fg@"/>
 
   <!-- the password field: hyprlock draws only the text in it -->
-  <rect x="-130" y="145" width="260" height="40" rx="20" fill="#fff" fill-opacity="0.08"/>
+  <rect x="-130" y="145" width="260" height="40" rx="20" fill="#fff" fill-opacity="0.07"/>
   <rect x="-130" y="144" width="260" height="40" rx="20" fill="@bg@" fill-opacity="0.8"/>
   <g clip-path="url(#pill)">
-    <path d="M-160 120 H160 V210 H-160 Z M-110 146 H110 a20 20 0 0 1 0 40 H-110 a20 20 0 0 1 0 -40 Z"
-      fill="#000" fill-opacity="0.5" fill-rule="evenodd" filter="url(#inset)"/>
+    <path d="M-160 120 H160 V210 H-160 Z M-110 147 H110 a20 20 0 0 1 0 40 H-110 a20 20 0 0 1 0 -40 Z"
+      fill="#000" fill-opacity="0.6" fill-rule="evenodd" filter="url(#inset)"/>
   </g>
-  <rect x="-129.5" y="144.5" width="259" height="39" rx="19.5" fill="none" stroke="#fff" stroke-opacity="0.18"/>
 </svg>
