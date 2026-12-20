@@ -103,6 +103,11 @@
 #urlbar .searchmode-switcher {
 	--button-background-color-muted: transparent !important;
 }
+/* nor has the label on Firefox's own and add-ons' pages ("Firefox"). "Not
+ * Secure" keeps its colour, as a warning */
+#identity-box[pageproxystate="valid"]:is(.chromeUI, .extensionPage):not(.notSecureText) > .identity-box-button:not(:hover, [open]) {
+	background-color: transparent !important;
+}
 
 /* the selected tab: Monokai green with dark text, like the active workspace on
  * the bar (SchemeSel and bar_inset in config.h), whose bottom fades into it */
