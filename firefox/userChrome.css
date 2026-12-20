@@ -64,12 +64,80 @@
 	border-top-style: none !important;
 }
 
-/* the address bar and the selected tab: a little lighter than the glass. Open,
- * the address bar is over the page with its results, so it stays opaque */
+/* The tabs and the address bar are pressed into the glass, like the wells on
+ * dwl's bar (bar_well, bar_well_inset and bar_well_lip in src/dwl/config.h), but
+ * darker and with a fainter lit edge: the upper edge casts a shadow down into
+ * them, and the glass's edge just below catches a little light. Open, the
+ * address bar is over the page with its results, so it stays opaque and flat.
+ * Tabs dragged in a stack, or onto one to group them, keep Firefox's look,
+ * which shows that */
+:root {
+	--well-color: rgb(0 0 0 / 25%);
+	--well-image: none;
+	--well-shadow: inset 0 3px 6px rgb(0 0 0 / 60%), 0 1px 0 rgb(255 255 255 / 7%);
+}
 #urlbar:not([open]) > .urlbar-background,
-.tab-background:is([selected], [multiselected]) {
-	background-color: color-mix(in srgb, var(--lwt-text-color, #f8f8f2) 12%, transparent) !important;
-	background-image: none !important;
+.tabbrowser-tab:not([small-stack], [big-stack]) > .tab-stack > .tab-background:not([dragover-groupTarget]) {
+	background-color: var(--well-color) !important;
+	background-image: var(--well-image) !important;
+	box-shadow: var(--well-shadow) !important;
+}
+.tabbrowser-tab:is(:hover, [multiselected]) {
+	--well-color: color-mix(in srgb, var(--lwt-text-color, #f8f8f2) 8%, transparent);
+}
+
+/* no border from Pywalfox's theme around them; focused, the address bar keeps
+ * Firefox's */
+#urlbar:not([open], [focused]) > .urlbar-background {
+	border-style: none !important;
+}
+.tabbrowser-tab:not([small-stack], [big-stack]) > .tab-stack > .tab-background {
+	border-style: none !important;
+}
+.tab-background[selected]:not([multiselected]) {
+	outline-color: transparent !important;
+}
+
+/* the search engine button in the address bar has no colour of its own until
+ * it's hovered */
+#urlbar .searchmode-switcher {
+	--button-background-color-muted: transparent !important;
+}
+
+/* the selected tab: Monokai green with dark text, like the active workspace on
+ * the bar (SchemeSel and bar_inset in config.h), whose bottom fades into it */
+.tabbrowser-tab[selected] {
+	--well-color: rgb(166 226 46 / 90%);
+	--well-image: linear-gradient(to top, color-mix(in srgb, var(--toolbox-background-color) 50%, transparent), transparent 3px);
+	--well-shadow: inset 0 3px 6px rgb(0 0 0 / 45%);
+}
+.tabbrowser-tab[selected] > .tab-stack > .tab-content {
+	color: #272822 !important;
+	--button-text-color-ghost: #272822;
+	--button-text-color-ghost-hover: #272822;
+	--button-text-color-ghost-active: #272822;
+}
+
+/* the icon and title in the middle of the tab: the space left over goes on both
+ * sides of them, and the one before makes up for the close button, until the
+ * tabs are so narrow that only the selected one has it. Firefox forces the
+ * title's flex, so only its width can stop it from filling the tab */
+#tabbrowser-tabs[orient="horizontal"] .tab-content:not([pinned]) {
+	&::before {
+		content: "";
+		flex: none;
+		width: calc(var(--tab-content-button-size) - var(--tab-padding-inline) / 2);
+		margin-inline-end: auto;
+	}
+	> .tab-label-container {
+		max-width: max-content;
+	}
+	> .tab-close-button {
+		margin-inline-start: auto;
+	}
+}
+#tabbrowser-tabs[orient="horizontal"][closebuttons="activetab"] .tab-content::before {
+	width: 0 !important;
 }
 
 /* behind the page, so one that's still loading isn't a hole in the window */
