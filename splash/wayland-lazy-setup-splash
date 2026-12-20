@@ -132,6 +132,14 @@ else
 	"$0" render "$tmp/out" "$1"
 fi
 
+# root's from here on, and only plain files: a link left there by what read the
+# images would have root copy what it points to, for everyone to read
+if [ "$(id -u)" = 0 ]; then
+	chown root: "$tmp/out"
+	chmod 755 "$tmp/out"
+fi
+find "$tmp/out" -mindepth 1 ! -type f -prune -exec rm -rf {} +
+
 if [ "$1" = theme ]; then
 	mkdir -p "$theme"
 	rm -f "$theme"/*.png
