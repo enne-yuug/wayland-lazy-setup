@@ -9,3 +9,6 @@
 # display-gamma build output (src/display-gamma/Makefile)
 /src/display-gamma/display-gamma
 /src/display-gamma/gamma-protocol.[ch]
+
+# security audit reports and scripts/audit's output: they list open holes
+security-audit*
