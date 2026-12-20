@@ -1,0 +1,22 @@
+#!/usr/bin/nft -f
+# /etc/wayland-lazy-setup/firewall.nft, from wayland-lazy-setup: nothing on the
+# network can open a connection to this machine, except to LocalSend. What this
+# machine starts itself, and the answers to it, go through. Loaded at boot by
+# wayland-lazy-setup-firewall.service. To let something else in, add its port
+# in the repo (system/etc/wayland-lazy-setup/firewall.nft) and run install.sh.
+# A table of its own, so other rules (NetworkManager's, for a hotspot) stay.
+
+destroy table inet wayland_lazy_setup
+table inet wayland_lazy_setup {
+	chain input {
+		type filter hook input priority filter; policy drop;
+
+		ct state { established, related } accept
+		ct state invalid drop
+		iif lo accept
+		meta l4proto { icmp, icmpv6 } accept comment "ping, and IPv6 needs it"
+		ip6 saddr fe80::/10 udp dport 546 accept comment "DHCPv6's answers"
+		tcp dport 53317 accept comment "LocalSend"
+		udp dport 53317 accept comment "LocalSend: finding each other"
+	}
+}

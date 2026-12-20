@@ -680,6 +680,27 @@ enable_network() {
 	as_root systemctl enable --now "$unit"
 }
 
+# setup_firewall: nothing can connect to this machine from the network, except
+# to LocalSend (system/etc/wayland-lazy-setup/firewall.nft, which place_system
+# has put in /etc). Left off where another firewall is on already.
+setup_firewall() {
+	local unit=wayland-lazy-setup-firewall.service other
+	if [[ -n $ROOT ]]; then
+		as_root systemctl --root="$ROOT" enable "$unit"
+		return
+	fi
+	for other in ufw firewalld nftables iptables; do
+		if systemctl is-enabled --quiet "$other.service" 2>/dev/null; then
+			info "firewall: $other is on here, so ours is left off"
+			return
+		fi
+	done
+	info "firewall: nothing comes in but LocalSend"
+	as_root systemctl daemon-reload
+	systemctl is-enabled --quiet "$unit" 2>/dev/null || as_root systemctl enable --quiet "$unit"
+	as_root systemctl restart "$unit" || warn "the firewall didn't load: systemctl status $unit"
+}
+
 # setup_greeter: the login screen on tty1, in place of tty1's login prompt.
 # At boot greetd skips it and starts the target user's desktop: the disk
 # password was the login, or without one it starts at the lock screen
@@ -1165,6 +1186,7 @@ configure() {
 	place_system
 	set_shell
 	enable_network
+	setup_firewall
 	setup_greeter
 	setup_panel_profile
 	setup_firefox_theme

@@ -80,6 +80,7 @@ sof-firmware
 
 # --- network
 networkmanager
+nftables            # the firewall (system/etc/wayland-lazy-setup/firewall.nft, install.sh setup_firewall)
 
 # --- shell (the Mac's zsh setup; powerlevel10k is fetched by install.sh)
 zsh
