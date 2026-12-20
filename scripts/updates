@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# updates: has anything this repo holds at a fixed version moved on, and does
+# anything installed have a known hole? Changes nothing, needs no sudo. Worth
+# running once a month: pacman keeps the rest of the system up to date, but
+# not these.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+export GIT_TERMINAL_PROMPT=0
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# behind NAME URL COMMIT: the commits upstream has since
+behind() {
+	local n
+	if ! git clone --quiet --bare --filter=blob:none "$2" "$tmp/$1" 2>/dev/null; then
+		echo "$1: couldn't reach $2"
+		return
+	fi
+	if ! git -C "$tmp/$1" cat-file -e "$3^{commit}" 2>/dev/null; then
+		echo "$1: $3 isn't upstream any more; look into it before building"
+		return
+	fi
+	n=$(git -C "$tmp/$1" rev-list --count "$3..HEAD")
+	echo "$1: $n newer commits upstream"
+	git -C "$tmp/$1" log --format='    %h %ad %s' --date=short "$3..HEAD" | sed -n '1,25p'
+}
+pin() { sed -n "s/^$2=//p" "$1" | head -n 1; }
+
+for p in src/*/PIN; do
+	name=$(basename "$(dirname "$p")")
+	behind "$name" "$(pin "$p" url)" "$(pin "$p" commit)" >"$tmp/$name.out" &
+done
+behind yay-aur https://aur.archlinux.org/yay.git "$(pin install.sh YAY_COMMIT)" >"$tmp/yay-aur.out" &
+wait
+cat "$tmp"/*.out
+
+have=$(pin install.sh JUPYTEXT)
+new=$(curl -fsS --max-time 20 https://pypi.org/pypi/jupytext/json | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["info"]["version"])') || new="(couldn't reach PyPI)"
+[[ $have == "$new" ]] && echo "jupytext: up to date" || echo "jupytext: $have here, $new upstream"
+
+echo
+if command -v arch-audit >/dev/null; then
+	echo "Installed packages with known holes that an update fixes (pacman -Syu):"
+	arch-audit --upgradable || echo "    couldn't check"
+else
+	echo "Known holes in installed packages: not checked, arch-audit isn't installed"
+fi

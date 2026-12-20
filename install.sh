@@ -26,6 +26,10 @@ PREFIX=/usr/local
 P10K_DIR=$PREFIX/share/zsh-theme-powerlevel10k
 STAMP_DIR=$PREFIX/share/wayland-lazy-setup
 SOURCES="dwl"
+# What's downloaded at a version someone looked at (scripts/updates says when
+# there's a newer one): yay's AUR repository (13.1.0), and jupytext from PyPI
+YAY_COMMIT=a856562dc26bb1ea060e167983cd22ca6bcac9ec
+JUPYTEXT=1.19.8
 
 # options
 ROOT=            # "" = this machine; else a target root (chroot / airootfs)
@@ -351,6 +355,7 @@ install_aur() {
 		as_user rm -rf "$dir"
 		as_user mkdir -p "$(dirname "$dir")"
 		as_user git clone --quiet https://aur.archlinux.org/yay.git "$dir"
+		as_user git -C "$dir" -c advice.detachedHead=false checkout --quiet "$YAY_COMMIT"
 		as_user sh -c 'cd "$1" && makepkg -si --needed ${2:+--noconfirm}' sh "$dir" "${noconfirm[*]-}"
 	fi
 	as_user yay -S --needed ${noconfirm[@]+"${noconfirm[@]}"} "${pkgs[@]}"
@@ -1213,7 +1218,7 @@ user_tools() {
 	as_user "$P10K_DIR/gitstatus/install"
 
 	info "jupytext (uv tool)"
-	as_user uv tool install --quiet jupytext
+	as_user uv tool install --quiet "jupytext==$JUPYTEXT"
 
 	info "nvim: plugins, treesitter parsers, Mason LSPs (takes a while)"
 	if [[ -n $ROOT ]]; then
