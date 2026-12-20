@@ -8,6 +8,8 @@
 - Before a commit: `scripts/check` (a few seconds, no sudo): shellcheck, the
   patches apply, dwl and display-gamma build.
 - `scripts/updates` (no sudo) says which pinned versions are behind upstream.
+- `scripts/audit` shows root's side of the machine's security, read-only. It needs
+  sudo, so only the user runs it; its output stays out of the repo.
 - For anything you can see: `scripts/shot OUT.png` draws the desktop as the repo
   has it, off screen, and `scripts/shot --firefox OUT.png` Firefox; look at the
   picture before saying it's done. Not in it: hovering, rofi opened with a key,

@@ -1,0 +1,117 @@
+#!/bin/bash
+# Security audit snapshot. Read-only: writes no files and changes nothing.
+# Leaves out password hashes, LUKS salts/digests/keys and Wi-Fi/VPN secrets.
+# Output goes to stdout only. Save it as your own user, not as root, and
+# outside the repo:
+#   (umask 077; sudo scripts/audit > ~/security-audit-root-checks.txt)
+# Lines starting with "!!" are worth a look.
+
+export LC_ALL=C PATH=/usr/bin
+shopt -s nullglob
+
+if [ "$#" -gt 0 ]; then
+    echo "This script takes no arguments. Redirect its output instead:" >&2
+    echo "  (umask 077; sudo $0 > ~/security-audit-root-checks.txt)" >&2
+    exit 2
+fi
+if [ "$(id -u)" -ne 0 ]; then
+    echo "Needs root to read /etc/shadow, sudoers and LUKS headers: run it with sudo." >&2
+    exit 1
+fi
+
+# Print a sudoers file without blank lines or comments. In sudoers a leading
+# '#' is not always a comment: '#include', '#includedir' and '#<uid>' are real.
+sudoers_rules() {
+    awk '/^[[:space:]]*$/ { next }
+         /^[[:space:]]*#/ && !/^[[:space:]]*#(include|includedir)[[:space:]]/ \
+                          && !/^[[:space:]]*#[0-9]/ { next }
+         { print }' "$1"
+}
+
+{
+echo "== sudoers"
+visudo -c
+echo "-- /etc/sudoers"
+sudoers_rules /etc/sudoers
+for f in /etc/sudoers.d/*; do
+    [ -f "$f" ] || continue
+    case ${f##*/} in
+        *.*|*~) echo "-- $f (ignored by sudo: name contains '.' or ends in '~')" ;;
+        *)      echo "-- $f" ;;
+    esac
+    sudoers_rules "$f"
+done
+
+echo "== accounts with a usable password (hashes not shown)"
+awk -F: '$2 == ""      { print "!!", $1, "EMPTY password"; next }
+         $2 !~ /^[!*]/ { print $1, "set" }' /etc/shadow
+
+echo "== disk encryption"
+echo "-- crypt options on the kernel command line"
+tr ' ' '\n' </proc/cmdline | grep -E '^(cryptdevice|cryptkey|rd\.luks)' || echo "(none)"
+# Find LUKS devices directly, so this works with the encrypt and sd-encrypt
+# hooks and with PARTUUID=, UUID= or /dev/ paths alike.
+mapfile -t luks < <(lsblk -rpno NAME,FSTYPE | awk '$2 == "crypto_LUKS" { print $1 }')
+[ "${#luks[@]}" -gt 0 ] || echo "!! no LUKS devices found"
+for d in "${luks[@]}"; do
+    echo "-- $d (slots and key derivation only)"
+    # Allowlist of header lines: salts, digests and token data never match.
+    cryptsetup luksDump "$d" \
+        | grep -E '^Version|^Keyslots|^Tokens|^Digests|^Key Slot|^Cipher (name|mode)|^Hash spec|^  [0-9]+: |PBKDF:|Memory:|Time cost:|Iterations:|Cipher:|Priority:' \
+        || echo "!! luksDump failed for $d"
+done
+
+echo "== crypttab"
+grep -vE '^[[:space:]]*(#|$)' /etc/crypttab || echo "(empty or missing)"
+
+echo "== /boot"
+findmnt -no SOURCE,FSTYPE,OPTIONS /boot || echo "!! /boot is not a separate mount"
+find /boot -xdev -printf '%M %u %s %TY-%Tm-%Td %p\n'
+echo "-- loader.conf"
+cat /boot/loader/loader.conf
+
+echo "== saved boot images (wayland-lazy-setup)"
+w=/var/lib/wayland-lazy-setup
+if [ -e "$w" ]; then
+    pacman -Qo "$w"
+    ls -ld "$w" "$w/boot-before"
+    ls -la "$w/boot-before"
+    find "$w" ! -type l \( ! -user root -o -perm -g+w -o -perm -o+w \) \
+        -printf '!! not root-only: %M %u:%g %p\n'
+    find "$w" -type l -printf '!! symlink: %p -> %l\n'
+else
+    echo "(not present)"
+fi
+
+echo "== firewall (nftables)"
+rules=$(nft list ruleset 2>&1); rc=$?
+if [ "$rc" -ne 0 ]; then
+    echo "!! nft failed (exit $rc): $rules"
+elif [ -z "$rules" ]; then
+    echo "!! nftables ruleset is empty: no nftables firewall loaded"
+else
+    printf '%s\n' "$rules"
+fi
+
+echo "== listening"
+ss -tulnp
+
+echo "== saved connections: mode and owner only"
+conns=(/etc/NetworkManager/system-connections/*)
+if [ "${#conns[@]}" -eq 0 ]; then
+    echo "(none)"
+else
+    stat -c '%a %U' "${conns[@]}" | sort | uniq -c \
+        | awk '{ print (($2 != "600" || $3 != "root") ? "!!" : "  "), $0 }'
+fi
+
+echo "== polkit rules"
+for dir in /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d; do
+    echo "-- $dir"
+    ls -la "$dir"
+done
+for f in /etc/polkit-1/rules.d/*.rules; do
+    echo "-- contents of $f"
+    cat "$f"
+done
+} 2>&1

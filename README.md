@@ -321,6 +321,7 @@ scripts/nvim-bootstrap.lua  headless first run of nvim (used by install.sh)
 scripts/add-us-disk-password  once, by hand: the disk password typed on a US keyboard works
                             too, as the disk password screen reads every keyboard as UK
 scripts/check               tests without sudo: shellcheck, the patches apply, dwl builds
+scripts/audit               root's side of a security check, read-only: (umask 077; sudo scripts/audit > ~/security-audit-root-checks.txt)
 scripts/updates             is anything pinned here out of date, or anything installed known to be unsafe?
 scripts/shot                a picture of the desktop as the repo has it, off screen
 image/build.sh              live ISO (archiso releng + install.sh --root)
