@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# check: is the repo sound? Changes nothing outside a temporary directory and
+# needs no sudo. Not run: install.sh, even with --dry-run, as it may look at
+# things with sudo.
+#
+#   scripts/check                  everything, at the same time:
+#                                    shell    shellcheck, and zsh -n
+#                                    python   the Python scripts compile
+#                                    dwl      the patches apply to the pinned
+#                                             commit, and it builds
+#                                    gamma    display-gamma builds, no warnings
+#   scripts/check NAME...          only those
+#   scripts/check --build-dwl DIR  build dwl in DIR (DIR/dwl), for scripts/shot
+
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/wayland-lazy-setup
+
+# SC1007: X= Y= on one line is meant. SC1090: sourced at run time.
+# SC2088: a ~ in a notification's text
+EXCLUDE=SC1007,SC1090,SC2088
+
+build_dwl() {
+	local dir=$1 src=$CACHE/src/dwl url commit patch
+	url=$(sed -n 's/^url=//p' src/dwl/PIN)
+	commit=$(sed -n 's/^commit=//p' src/dwl/PIN)
+	# install.sh's checkout, if it has the commit; else upstream, over https
+	git -C "$src" cat-file -e "$commit^{commit}" 2>/dev/null || src=$url
+	git clone --quiet --no-checkout "$src" "$dir"
+	git -C "$dir" -c advice.detachedHead=false checkout --quiet "$commit"
+	for patch in src/dwl/patches/*.diff; do
+		git -C "$dir" apply --whitespace=nowarn "$PWD/$patch" || {
+			echo "$patch doesn't apply" >&2
+			return 1
+		}
+	done
+	cp src/dwl/config.h "$dir/config.h"
+	# as install.sh's build_src
+	make -C "$dir" --no-print-directory -s \
+		CFLAGS="-O2 -Wno-unused-function -Wno-stringop-truncation"
+}
+
+check_shell() {
+	local f line st=0
+	local -a sh=() zsh=(home/.zshrc home/.zprofile)
+	while IFS= read -r f; do
+		[[ -f $f ]] || continue
+		line=
+		IFS= read -r line 2>/dev/null <"$f" || true
+		case $line in
+		'#!'*zsh*) zsh+=("$f") ;;
+		'#!'*bash* | '#!'*/sh*) sh+=("$f") ;;
+		esac
+	done < <(git ls-files --cached --others --exclude-standard -- install.sh image scripts home/.local/bin greeter splash)
+	shellcheck -S warning -e "$EXCLUDE" -f gcc "${sh[@]}" || st=1
+	for f in "${zsh[@]}"; do zsh -n "$f" || st=1; done
+	return $st
+}
+
+check_python() {
+	local f
+	for f in scripts/*.py; do
+		python3 -c 'import sys; compile(open(sys.argv[1]).read(), sys.argv[1], "exec")' "$f"
+	done
+}
+
+check_dwl() { build_dwl "$tmp/build-dwl"; }
+
+check_gamma() {
+	mkdir "$tmp/build-gamma"
+	cp src/display-gamma/{Makefile,*.c,*.xml} "$tmp/build-gamma/"
+	make -C "$tmp/build-gamma" --no-print-directory -s CFLAGS="-O2 -Wall -Werror"
+}
+
+if [[ ${1-} == --build-dwl ]]; then
+	build_dwl "${2:?--build-dwl needs a directory}"
+	exit
+fi
+
+names=("$@")
+((${#names[@]})) || names=(shell python dwl gamma)
+for n in "${names[@]}"; do
+	declare -F "check_$n" >/dev/null || { echo "no check called $n" >&2; exit 2; }
+done
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+pids=()
+for n in "${names[@]}"; do
+	# a shell of its own, so set -e counts inside the function
+	(set -e; "check_$n") >"$tmp/$n.log" 2>&1 &
+	pids+=($!)
+done
+st=0
+for i in "${!names[@]}"; do
+	if wait "${pids[i]}"; then
+		echo "ok    ${names[i]}"
+	else
+		echo "FAIL  ${names[i]}"
+		st=1
+	fi
+	sed 's/^/      /' "$tmp/${names[i]}.log"
+done
+exit $st

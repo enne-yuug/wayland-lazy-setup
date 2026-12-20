@@ -286,7 +286,7 @@ disk-packages.txt           installed systems only: the login screen (greetd, nw
 aur-packages.txt            AUR packages, through yay (not on the live ISO)
 build-packages.txt          what building dwl and display-gamma needs
 pinned-packages.txt         packages held at an older version (none now; why: CLAUDE.md)
-CLAUDE.md                   notes for Claude Code: why any package is pinned, how to tell it is fixed
+CLAUDE.md                   notes for Claude Code: how to work here, and open problems
 src/dwl/                    PIN (upstream url, ref, commit), patches/*.diff, config.h
 src/powerlevel10k/PIN       prompt theme, pinned (AUR-only)
 src/display-gamma/          loads a panel profile's calibration curves (ours)
@@ -319,6 +319,8 @@ system/                     mirrors /: mimeapps.list, cache-wallpapers.{path,ser
 scripts/nvim-bootstrap.lua  headless first run of nvim (used by install.sh)
 scripts/add-us-disk-password  once, by hand: the disk password typed on a US keyboard works
                             too, as the disk password screen reads every keyboard as UK
+scripts/check               tests without sudo: shellcheck, the patches apply, dwl builds
+scripts/shot                a picture of the desktop as the repo has it, off screen
 image/build.sh              live ISO (archiso releng + install.sh --root)
 image/live-packages.txt     image-only desktop extras (none now)
 out/                        built ISOs (git-ignored)

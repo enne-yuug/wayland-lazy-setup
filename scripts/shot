@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# shot: a picture of the desktop as this repo has it now, without installing
+# anything or touching the running session: builds dwl from src/dwl, runs it
+# on a monitor that doesn't exist, and photographs that.
+#
+#   scripts/shot OUT.png                  the bar, the wallpaper and a terminal
+#   scripts/shot --firefox OUT.png [URL...]
+#                                         Firefox instead, in a new profile
+#                                         with firefox/userChrome.css (no
+#                                         Pywalfox, so no borders from its theme)
+#   scripts/shot --run 'CMD' OUT.png      any program instead
+#
+#   --size WxH   the monitor's size (1920x1080)
+#   --wait N     seconds before the picture (3; Firefox 8)
+#
+# The colours, the wallpaper and programs' settings are the ones in use in
+# ~; the bar's icons are the installed ones (/usr/local/share).
+
+set -euo pipefail
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/wayland-lazy-setup
+
+die() { echo "shot: $*" >&2; exit 1; }
+
+size=1920x1080 delay='' cmd=foot firefox=0
+while [[ ${1-} == --* ]]; do
+	case $1 in
+	--firefox) firefox=1 ;;
+	--run) cmd=${2:?--run needs a command}; shift ;;
+	--size) size=${2:?--size needs WxH}; shift ;;
+	--wait) delay=${2:?--wait needs seconds}; shift ;;
+	*) die "unknown option $1" ;;
+	esac
+	shift
+done
+(($#)) || die "where to? scripts/shot OUT.png"
+out=$(realpath -m "$1")
+shift
+
+tmp=$(mktemp -d)
+dwl=
+cleanup() {
+	[[ -z $dwl ]] || kill "$dwl" 2>/dev/null || true
+	wait 2>/dev/null || true
+	# Firefox may still be writing to its profile
+	rm -rf "$tmp" 2>/dev/null || { sleep 1; rm -rf "$tmp"; }
+}
+trap cleanup EXIT
+
+"$repo/scripts/check" --build-dwl "$tmp/dwl"
+
+if ((firefox)); then
+	mkdir -p "$tmp/profile/chrome"
+	cp "$repo/firefox/userChrome.css" "$tmp/profile/chrome/"
+	[[ ! -r $cache/firefox.css ]] || cp "$cache/firefox.css" "$tmp/profile/chrome/wallpaper-colors.css"
+	cat >"$tmp/profile/user.js" <<-'EOF'
+		user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+		user_pref("browser.shell.checkDefaultBrowser", false);
+		user_pref("browser.aboutwelcome.enabled", false);
+		user_pref("datareporting.policy.dataSubmissionEnabled", false);
+		user_pref("termsofuse.bypassNotification", true);
+		user_pref("browser.startup.homepage_override.mstone", "ignore");
+	EOF
+	(($#)) || set -- about:support about:license about:newtab
+	printf -v cmd '%q ' firefox --no-remote --profile "$tmp/profile" "$@"
+fi
+: "${delay:=$((firefox ? 8 : 3))}"
+
+wallpaper=
+for f in "$cache"/sized-wallpaper-*.jpg; do
+	[[ -f $f && (-z $wallpaper || $f -nt $wallpaper) ]] && wallpaper=$f
+done
+
+# run by dwl, with WAYLAND_DISPLAY set to its own
+cat >"$tmp/inside" <<EOF
+#!/usr/bin/env bash
+wlr-randr --output HEADLESS-1 --custom-mode $size
+[[ -z "$wallpaper" ]] || swaybg -m fill -i "$wallpaper" &
+$cmd &
+sleep $delay
+grim "$tmp/shot.png.part" && mv "$tmp/shot.png.part" "$tmp/shot.png"
+touch "$tmp/done"
+EOF
+chmod +x "$tmp/inside"
+
+# dwl draws the last line of its stdin as the status; kept open, as it would
+# see the end of it otherwise
+mkfifo "$tmp/status"
+exec 3<>"$tmp/status"
+timeout 5 "$repo/home/.local/bin/dwl-status" --once >&3 || true
+
+env -u WAYLAND_DISPLAY -u DISPLAY WLR_BACKENDS=headless XDG_CURRENT_DESKTOP=wlr \
+	"$tmp/dwl/dwl" -s "$tmp/inside" <&3 >"$tmp/log" 2>&1 &
+dwl=$!
+
+for ((i = 0; i < (${delay%.*} + 15) * 5; i++)); do
+	[[ ! -e $tmp/done ]] || break
+	kill -0 "$dwl" 2>/dev/null || break
+	sleep 0.2
+done
+[[ -s $tmp/shot.png ]] || { tail -n 20 "$tmp/log" >&2; die "no picture"; }
+mkdir -p "$(dirname "$out")"
+cp "$tmp/shot.png" "$out"
+echo "$out"

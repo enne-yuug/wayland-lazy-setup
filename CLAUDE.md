@@ -1,5 +1,25 @@
 # CLAUDE.md
 
+## Working here
+
+- `PLAN.md` has what the user decided and why (the dwl patch table, "Already
+  answered by me", gotchas): read the parts about what you're changing first,
+  and add to them when something is decided. `README.md` is for users.
+- Before a commit: `scripts/check` (a few seconds, no sudo): shellcheck, the
+  patches apply, dwl and display-gamma build.
+- For anything you can see: `scripts/shot OUT.png` draws the desktop as the repo
+  has it, off screen, and `scripts/shot --firefox OUT.png` Firefox; look at the
+  picture before saying it's done. Not in it: hovering, rofi opened with a key,
+  real monitors, Pywalfox, the login, lock and disk password screens.
+- Only the user runs `install.sh`, also with `--dry-run`, as it uses sudo. It's
+  what puts a new dwl, and anything in `system/`, `greeter/` or `splash/`, in
+  place; a new dwl then starts with the next login.
+- `home/` and `firefox/userChrome.css` are linked into the user's home, so an
+  edit there is live at once, or when the program next starts.
+- To change how dwl works: `src/dwl/config.h` for settings, else a new patch at
+  the end, or the workflow in `PLAN.md` ("Patch workflow") for an older one.
+  `src/dwl/patches/*.diff` aren't edited by hand.
+
 ## If the user says the external display cut out again
 
 On 17 Dec 2026 the ViewSonic (DP-1, through the dock) went off and came back
