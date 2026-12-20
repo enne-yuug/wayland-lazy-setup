@@ -5,8 +5,8 @@
 # whose user has no password, Enter unlocks.
 #
 #   lock    lock now (Super+Ctrl+Q, as Ctrl+Cmd+Q on the Mac); swayidle runs
-#           it before the machine sleeps, so closing the lid locks
-#           (dwl-startup)
+#           it before the machine sleeps, when the lid closes while docked,
+#           and after 10 minutes without a key or the mouse (dwl-startup)
 #   lock --wait   the same, but return once it's unlocked again; fails if
 #           the lock screen couldn't run (dwl-startup, at the first login)
 #
@@ -16,6 +16,11 @@
 # from ~/.cache/wayland-lazy-setup/dwl-colors (written by `wallpaper`): the
 # bar's background and text. Returns once the screen is locked, so the
 # machine only sleeps after.
+#
+# If hyprlock fails, or hasn't locked after 3 seconds, swaylock locks instead,
+# plainly. All of it has to fit in the 10 seconds logind holds a sleep back
+# (system/etc/systemd/logind.conf.d). USB sticks plugged in while it's locked
+# mount once it's unlocked: udiskie is stopped meanwhile.
 
 state=${XDG_STATE_HOME:-$HOME/.local/state}/wayland-lazy-setup
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/wayland-lazy-setup
@@ -24,21 +29,35 @@ conf=${XDG_CONFIG_HOME:-$HOME/.config}/hyprlock
 wait=0
 [ "${1-}" = --wait ] && wait=1
 
-# already locked: a second one would fail to get the lock anyway
-pgrep -xu "$(id -u)" hyprlock >/dev/null && exit 0
+# One at a time for this session: whoever has $run.lock is locking it, or has.
+# $run.ready is there, with something in it, once the screen is locked
+run=${XDG_RUNTIME_DIR:-$cache}/wayland-lazy-setup-${WAYLAND_DISPLAY:-none}
+mkdir -p "$cache/lock"
 
-# hyprlock or its config not there yet (a machine set up before it replaced
-# gtklock, until install.sh runs again): lock plainly rather than not at all
-if ! command -v hyprlock >/dev/null || [ ! -r "$conf/hyprlock.conf" ]; then
-	if command -v swaylock >/dev/null; then
-		[ "$wait" = 1 ] && exec swaylock -c 000000
-		exec swaylock -f -c 000000
+# locked: wait until the screen is locked. Fails if it isn't after 9 seconds,
+# or once PID, the one seeing to it, is gone
+locked() { # locked [PID]
+	i=0
+	while [ "$i" -lt 180 ]; do
+		[ -s "$run.ready" ] && return 0
+		[ -z "${1-}" ] || kill -0 "$1" 2>/dev/null || return 1
+		sleep 0.05
+		i=$((i + 1))
+	done
+	return 1
+}
+
+exec 9>"$run.lock"
+if ! flock -n 9; then
+	if [ "$wait" = 1 ]; then
+		flock 9 # until it's unlocked
+		exit 0
 	fi
-	echo "lock: neither hyprlock nor swaylock is installed" >&2
+	locked && exit 0
+	echo "lock: another lock is running, but the screen isn't locked" >&2
 	exit 1
 fi
-
-mkdir -p "$cache/lock"
+rm -f "$run.ready"
 
 # the bar's colours, Monokai until a wallpaper has set them
 bg=272822 fg=F8F8F2
@@ -94,29 +113,64 @@ fi
 	printf 'source = %s\n' "$conf/hyprlock.conf"
 } >"$cache/lock/hyprlock.conf"
 
-# in the background, with its messages in a log. If it crashes, dwl keeps the
-# screen locked with nothing on it to unlock with, so it's started again (a
-# few times at most: it also fails once dwl is gone)
 log=$cache/lock/hyprlock.log
 : >"$log"
+
+# hypr: run hyprlock until it's unlocked. Fails if it couldn't lock within 3
+# seconds, or crashed
+hypr() {
+	command -v hyprlock >/dev/null && [ -r "$conf/hyprlock.conf" ] || return 1
+	: >"$log.now"
+	hyprlock --no-fade-in --config "$cache/lock/hyprlock.conf" >"$log.now" 2>&1 &
+	pid=$!
+	n=0
+	until grep -q 'onLockLocked called' "$log.now"; do
+		if [ "$n" -ge 60 ] || ! kill -0 "$pid" 2>/dev/null; then
+			kill -KILL "$pid" 2>/dev/null
+			wait "$pid" 2>/dev/null
+			cat "$log.now" >>"$log"
+			echo "lock: hyprlock didn't lock" >>"$log"
+			return 1
+		fi
+		sleep 0.05
+		n=$((n + 1))
+	done
+	echo locked >"$run.ready"
+	wait "$pid"
+	st=$?
+	cat "$log.now" >>"$log"
+	return "$st"
+}
+
+# usb STOP|CONT: hold back this session's udiskie, or let it go on
+usb() {
+	for p in $(pgrep -u "$(id -u)" -x udiskie); do
+		grep -qzxF "WAYLAND_DISPLAY=${WAYLAND_DISPLAY-}" "/proc/$p/environ" 2>/dev/null &&
+			grep -qzxF "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR-}" "/proc/$p/environ" &&
+			kill "-$1" "$p"
+	done
+}
+
+# in the background. If hyprlock crashes once it has locked, dwl keeps the
+# screen locked with nothing on it to unlock with, so it's started again, a few
+# times at most, and then it's swaylock's turn. If dwl is gone both fail
 (
+	trap 'usb CONT; rm -f "$run.ready"' EXIT
+	trap 'exit 1' TERM INT HUP
+	usb STOP
 	for _ in 1 2 3; do
-		hyprlock --no-fade-in --config "$cache/lock/hyprlock.conf" && exit 0
+		hypr && exit 0
+		[ -s "$run.ready" ] || break
 		sleep 1
 	done
-	exit 1
-) </dev/null >>"$log" 2>&1 &
+	swaylock -c 000000 -R 3 3>>"$run.ready" >>"$log" 2>&1
+) </dev/null >/dev/null 2>&1 &
+locker=$!
 if [ "$wait" = 1 ]; then
-	wait "$!"
+	wait "$locker"
 	exit
 fi
 
-# wait until the compositor says the screen is locked (5 seconds at most)
-i=0
-while [ "$i" -lt 100 ]; do
-	grep -q 'onLockLocked called' "$log" && exit 0
-	sleep 0.05
-	i=$((i + 1))
-done
+locked "$locker" && exit 0
 echo "lock: the screen didn't lock; see $log" >&2
 exit 1
