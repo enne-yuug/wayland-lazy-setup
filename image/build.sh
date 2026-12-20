@@ -155,6 +155,16 @@ rm -f \
 	"$OVERLAY"/etc/resolv.conf
 rm -rf "$OVERLAY"/etc/systemd/network "$OVERLAY"/etc/systemd/system/systemd-networkd-wait-online.service.d
 
+# nothing to log in to from the network, and no cloud-init: it would run, as
+# root, what it finds on any disk called "cidata", and this boots machines
+# with other people's disks in them
+sed -i '/^cloud-init$/d' "$PROFILE/packages.x86_64"
+rm -rf "$OVERLAY"/etc/systemd/system/cloud-init.target.wants "$OVERLAY"/etc/cloud
+rm -f "$OVERLAY"/etc/systemd/system/multi-user.target.wants/sshd.service \
+	"$OVERLAY"/etc/ssh/sshd_config.d/10-archiso.conf
+! grep -rqlE 'sshd|cloud-init' "$OVERLAY/etc/systemd/system" ||
+	die "releng starts sshd or cloud-init some other way now; update image/build.sh"
+
 # tty1 logs in as live; ~/.zprofile starts dwl
 autologin=$OVERLAY/etc/systemd/system/getty@tty1.service.d/autologin.conf
 sed -i "s/--autologin root/--autologin $LIVE_USER/" "$autologin"
