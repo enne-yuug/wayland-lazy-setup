@@ -269,6 +269,7 @@ Everything in the layout above is written. dwl patches (on main `6aab5b0`), one 
 | 30 | cover-docked | added 17 Dec 2026 (docked, both screens went black just after the disk password; undocked was fine): kanshi's profile, applied 0.1 s after dwl's first frame, sets the mode of every monitor again, and wlroots puts `max bpc` back to 8 with it, so both went off and on (2.7 s in `dwl.log`, between "configuration for profile" and the next line). There's only a profile for docked, hence not undocked. Now 25's kept value stays for good, per connector. The first commit also keeps the mode the kernel set rather than the preferred one, for a `video=` on the kernel command line: the ViewSonic prefers 60 Hz, the profile says 75, and that change alone still blanks it, so `install.sh` (`monitor_mode`) adds `video=DP-1:2560x1440@75` from `machines/viewsonic-vx3276-qhd/mode` |
 | 31 | well | added 17 Dec 2026 (the text status looked "completely out of place" beside the pill, "very ipod era apple"; the user picked one long well over a pill per item or only a clock pill): the status lies in one dark well (`bar_well`), drawn by `barpill()`, with icons instead of labels: `^i<name>^` draws `src/dwl/icons/<name>.png` (Adwaita's symbolic icons as 128px PNGs, like the house, same licence), `^b<n>^` a glossy battery (`+` for a bolt). The network's name and the exact volume are no longer shown |
 | 32 | recess | added 17 Dec 2026 (the status's well looked "like a floating component" where the active workspace looked recessed, and both looked off-centre): the well was so dark that the shadow in it didn't show, so `bar_well` went from 45% to 20% black, with shadows of its own (`bar_well_inset`, 0.60 at the top). Both pills were 22px and centred all along, but 18's fade over the bottom 3px made them look thinner and too high: a well has no fade, and the bar's edge just below it is lit (`bar_well_lip`). The active workspace's shading stays as 18 had it: the user likes it and doesn't want it changed. Workspaces that aren't active get a well each, as asked. `drwl_text()` now centres on the digits' height: text sat 1px low. Later that day, still too dark and the icons cramped: `bar_well` 8% black (lighter, but never lighter than the bar), every pill 26px high and the bar 36px, then 30px and 40px |
+| 33 | vt-repeat | added 20 Dec 2026: upstream's 666a0c4, newer than the pin: a held Ctrl+Alt+F2 kept switching consoles. Drop it when the pin moves past it |
 
 Where it stands (20 Dec 2026): built and in daily use on Arch, on the ThinkPad T14 Gen 1, alone and docked to the ViewSonic. The looks have been tuned there since (the dated rows above).
 
@@ -278,6 +279,23 @@ No note here that these were ever checked:
 - Performance on Sandy Bridge.
 - dwl-status's exit when dwl quits.
 - `image/build.sh` and the ISO in QEMU with software rendering.
+
+## Security (20 Dec 2026)
+
+From an audit of the whole setup. Decided by the user then:
+
+- **The lock screen** also comes up when the lid closes while docked (without sleeping) and after 10 minutes idle. That replaces "only when i close the lid or lock the laptop purposefully" (16 Dec). The boot still goes straight to the desktop after the disk password.
+- **sudo keeps the fingerprint**, knowing that any program running as the user can ask for it.
+- **A firewall**: nothing comes in but LocalSend.
+
+Worth knowing when changing these:
+
+- `lock` must only succeed once the screen is locked, and must try swaylock if hyprlock fails: the laptop goes to sleep after it either way, with the desktop showing on waking if it hadn't. It has `InhibitDelayMaxSec` (10 s) for that. Test it in an off-screen dwl with a fake `hyprlock` that fails, and one that hangs.
+- `lock` stops udiskie (SIGSTOP) while locked, only the one of its own session.
+- A Wi-Fi network's name is hostile input in `wifi`: connections go by UUID, and names are escaped in rofi's `-mesg`.
+- What runs as root doesn't trust files the user or `greeter` can write (`wayland-lazy-setup-splash`).
+- archiso's releng starts sshd and cloud-init; `image/build.sh` takes both out.
+- `scripts/updates` says when the pinned versions are behind. dwl gets no security fixes otherwise.
 
 ## Settings (12 Dec 2026)
 

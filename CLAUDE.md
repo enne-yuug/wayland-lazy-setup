@@ -7,6 +7,7 @@
   and add to them when something is decided. `README.md` is for users.
 - Before a commit: `scripts/check` (a few seconds, no sudo): shellcheck, the
   patches apply, dwl and display-gamma build.
+- `scripts/updates` (no sudo) says which pinned versions are behind upstream.
 - For anything you can see: `scripts/shot OUT.png` draws the desktop as the repo
   has it, off screen, and `scripts/shot --firefox OUT.png` Firefox; look at the
   picture before saying it's done. Not in it: hovering, rofi opened with a key,
