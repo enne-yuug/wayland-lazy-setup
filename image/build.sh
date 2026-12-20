@@ -94,7 +94,7 @@ HOME_IN=/home/$LIVE_USER
 
 # never rm -rf through a mount left behind by an interrupted arch-chroot
 clean_work() {
-	if findmnt -rno TARGET | grep -q "^$WORK/"; then
+	if grep -q "^$WORK/" <<<"$(findmnt -rno TARGET)"; then
 		die "something is still mounted under $WORK; unmount it first (findmnt | grep $WORK)"
 	fi
 	rm -rf --one-file-system "$WORK"

@@ -67,7 +67,7 @@ if [ -e "$state/shown" ]; then
 		back=$walls_cache/blurred/$name.jpg
 	elif [ ! -r "$back" ]; then
 		rm -f "$cache"/lock/back-*.jpg
-		magick -define jpeg:size=1920x1920 "$src[0]" -thumbnail '960x960^' \
+		magick -define jpeg:size=1920x1920 "${src}[0]" -thumbnail '960x960^' \
 			-blur 0x7 -fill black -colorize 30% -quality 92 "$back.tmp.jpg" 2>/dev/null &&
 			mv "$back.tmp.jpg" "$back" || back=$src
 		rm -f "$back.tmp.jpg"

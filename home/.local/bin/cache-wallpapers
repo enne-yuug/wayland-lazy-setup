@@ -87,7 +87,7 @@ sync() {
 		rm -f "$cache/blurred/$name.jpg" "$cache/colors/$name"
 		# the blur as the lock screen always made it: at half size (GTK scales
 		# it back up, which the blur hides), darkened so the text stands out
-		if magick -define jpeg:size=1920x1920 "$src[0]" -thumbnail '960x960^' \
+		if magick -define jpeg:size=1920x1920 "${src}[0]" -thumbnail '960x960^' \
 			-blur 0x7 -fill black -colorize 30% -quality 92 "$cache/blurred/.$name.tmp.jpg" &&
 			c=$(barbg "$src") && [ -n "$c" ]; then
 			printf '%s\n' "$c" >"$cache/colors/$name"

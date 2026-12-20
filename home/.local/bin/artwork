@@ -37,7 +37,7 @@ mesg=$(printf 'On screen: %s' "$label" | sed 's/&/\&amp;/g; s/</\&lt;/g')
 mkdir -p "$dir/thumbs"
 printf '%s\n' "$rows" | cut -f1 | while IFS= read -r f; do
 	[ "$dir/thumbs/$f" -nt "$walls/$f" ] && continue
-	magick -define jpeg:size=640x640 "$walls/$f[0]" -thumbnail '160x160^' \
+	magick -define jpeg:size=640x640 "$walls/${f}[0]" -thumbnail '160x160^' \
 		-gravity center -extent 160x160 -quality 85 "$dir/thumbs/.$f.tmp.jpg" &&
 		mv "$dir/thumbs/.$f.tmp.jpg" "$dir/thumbs/$f"
 	rm -f "$dir/thumbs/.$f.tmp.jpg"

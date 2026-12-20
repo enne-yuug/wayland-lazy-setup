@@ -1235,7 +1235,7 @@ main() {
 		info "Super+Return terminal, Super+Space rofi, Super+B Firefox, Super+E files,"
 		info "Super+Shift+Q leaves dwl."
 		# a reader with no finger enrolled yet (no reader: fprintd-list fails)
-		if fprintd-list "$TARGET_USER" 2>/dev/null | grep -q 'no fingers enrolled'; then
+		if grep -q 'no fingers enrolled' <<<"$(fprintd-list "$TARGET_USER" 2>/dev/null)"; then
 			info "Fingerprint reader found: run fprintd-enroll to unlock the screen and use sudo with a finger."
 		fi
 	fi

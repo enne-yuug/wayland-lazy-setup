@@ -198,6 +198,7 @@ if command -v nmcli >/dev/null; then
 	) &
 	netwatcher=$!
 fi
+# shellcheck disable=SC2154 # w is set in the trap itself
 trap 'for w in $watcher $netwatcher; do pkill -P "$w"; kill "$w"; done' EXIT
 # When dwl is gone, a write fails and we exit, which stops the watcher too
 # (SIGPIPE would kill us without running the EXIT trap). Set after starting
