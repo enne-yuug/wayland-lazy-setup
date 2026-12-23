@@ -297,6 +297,7 @@ From an audit of the whole setup. Decided by the user then:
 - **The lock screen** also comes up when the lid closes while docked (without sleeping) and after 10 minutes idle. That replaces "only when i close the lid or lock the laptop purposefully" (16 Dec). The boot still goes straight to the desktop after the disk password.
 - **sudo keeps the fingerprint**, knowing that any program running as the user can ask for it.
 - **A firewall**: nothing comes in but LocalSend.
+- **mDNS (UDP 5353) comes in from the user's Android phone only** (21 Dec 2026), by its MAC address: `flutter run` should find the phone without typing its IP and port, as the Mac does with the iPhone, "but in a safe way". Not open to every device. The address stays out of the repo, in `/etc/wayland-lazy-setup/firewall.d/phone.nft`, which `firewall.nft` includes. `dwl-startup` starts adb, so it has heard the phone before `flutter run`.
 
 Worth knowing when changing these:
 

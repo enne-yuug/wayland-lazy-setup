@@ -18,5 +18,10 @@ table inet wayland_lazy_setup {
 		ip6 saddr fe80::/10 udp dport 546 accept comment "DHCPv6's answers"
 		tcp dport 53317 accept comment "LocalSend"
 		udp dport 53317 accept comment "LocalSend: finding each other"
+
+		# this machine's own rules, not in the repo: the Android phone
+		# whose mDNS comes in, by its MAC address (README, "Android
+		# phone over Wi-Fi"). Without any such file, nothing more comes in.
+		include "/etc/wayland-lazy-setup/firewall.d/*.nft"
 	}
 }

@@ -7,6 +7,8 @@ typeset -U path PATH
 path=("$HOME/.local/bin" $path)
 # Flutter SDK, where there is one (a git clone, updated with `flutter upgrade`)
 [[ -d $HOME/flutter/bin ]] && path=("$HOME/flutter/bin" $path)
+# adb, where the Android SDK is
+[[ -d $HOME/android/sdk/platform-tools ]] && path=($path "$HOME/android/sdk/platform-tools")
 export PATH
 
 # Installed machines log in at the login screen, whose "dwl" session runs

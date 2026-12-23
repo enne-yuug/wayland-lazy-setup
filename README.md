@@ -159,7 +159,7 @@ and after. ISOs are build output: `out/` and `*.iso` are git-ignored.
 | lock screen | hyprlock via `~/.local/bin/lock`, laid out by `~/.config/hyprlock` | Closing the lid locks the screen before the laptop sleeps (swayidle, started by `dwl-startup`). With a monitor plugged in, closing it locks but doesn't sleep (`system/etc/systemd/logind.conf.d`): to work with the lid shut, unlock on the other keyboard. 10 minutes without a key or the mouse lock too, unless a video is playing, and so does Super+Ctrl+Q. If hyprlock can't lock, swaylock does, plainly. Your programs keep running behind it; touch the fingerprint reader or type your password, whichever you like, to get back to them. It shows the date and time over the current wallpaper (blurred and darkened), a padlock in a raised disc with "Locked", and a password field, in the bar's colours. The disc and the field's shape are `panel.svg`, which `lock` colours and turns into a PNG once per wallpaper. Unlocked, it slides up off the screen with its blurred wallpaper, over the desktop already there (`24-lock-slide.diff`, `lock_slide_ms` in `config.h`). If hyprlock crashes, the screen stays locked and `lock` starts it again. If it ever gets stuck, Ctrl+Alt+F2 gives a console: log in there, run `pkill -USR1 hyprlock`, and go back with Ctrl+Alt+F1. On the live ISO (no password) Enter unlocks. To add a finger, run `fprintd-enroll` once (`fprintd-enroll -f left-index-finger` for another, `fprintd-verify` to test); without one only the password works. `sudo` takes a finger too (`install.sh` adds `pam_fprintd` to `/etc/pam.d/sudo`): it waits for one first, and asks for the password after 3 failed scans or 15 seconds. |
 | natural scrolling | `src/dwl/patches/07-input.diff` + `config.h` | Touchpads scroll naturally; tap-to-click is on. Mice use a flat acceleration profile; TrackPoints keep the adaptive one. Pointer speed is a little above libinput's default for mice and the TrackPoint (`accel_speed` 0.3) The T14's touchpad moves the pointer on macOS's own trackpad curve instead, through libinput's custom profile (`mac_touchpads` in `config.h`, `22-mac-accel.diff`), 37% faster throughout: slow, small movements go a short way and fast ones a long way. Other touchpads use libinput's curve at `accel_speed_touchpad` 0.8 (`20-touchpad-speed.diff`). Touchpad scrolling goes a quarter as far as libinput's (`scroll_factor` 0.25, `17-scroll.diff`), a mouse's wheel the usual distance (`scroll_factor_wheel` 1.0, `26-wheel-scroll.diff`), and two fingers scroll however they are placed, side by side or one above the other (`21-pinch-scroll.diff`). foot gets its own, faster scroll speed (`app_scroll` 1.0, `23-app-scroll.diff`), as a quarter suited Firefox but left the programs in foot crawling. |
 | notifications | mako (`~/.config/mako`, started by `dwl-startup`) | Top right, below the bar, in the bar's colours and so the wallpaper's, without a border like the launcher (critical ones have a red one). They go after 5 seconds, or when clicked; critical ones (a low battery) stay until clicked. Without a notification daemon, blueman and others opened a dialog window instead, which stayed until closed by hand. |
-| firewall | nftables (`system/etc/wayland-lazy-setup/firewall.nft`) | Nothing on the network can connect to the machine, except LocalSend. To let something else in (a dev server a phone should reach), add its port there and run `install.sh`. Left off if ufw, firewalld or nftables' own service is on. |
+| firewall | nftables (`system/etc/wayland-lazy-setup/firewall.nft`) | Nothing on the network can connect to the machine, except LocalSend. One Android phone's mDNS can be let in too, see [Android phone over Wi-Fi](#android-phone-over-wi-fi). To let something else in (a dev server a phone should reach), add its port there and run `install.sh`. Left off if ufw, firewalld or nftables' own service is on. |
 | USB sticks | udiskie (`~/.config/udiskie`, started by `dwl-startup`) | A USB stick or SD card mounts itself under `/run/media/$USER` when plugged in, with a notification; one plugged in while the screen is locked waits until it's unlocked. Eject it in Thunar's sidebar before pulling it out; one pulled out without that is unmounted anyway. The Ventoy boot stick's own `VTOYEFI` partition is left alone. |
 | floating windows | `src/dwl/patches/19-center.diff` | Dialogs and other floating windows open in the middle of the screen, below the bar, not in its top left corner. |
 
@@ -270,6 +270,37 @@ wallpaper and the theme colours are converted to the profile
 Firefox colour-manages pages with it. `install.sh` matches the panel by the
 model name in its EDID. Now there's one: the ThinkPad T14 Gen 1's BOE
 NV140FHM-N48 (see `machines/README.md`). On other machines nothing changes. While a monitor is plugged in, its profile is used instead (`machines/viewsonic-vx3276-qhd`, made from its EDID by `scripts/edid-icc.py`), or sRGB if it has none; restart Firefox after docking for it to notice.
+
+## Android phone over Wi-Fi
+
+`flutter run` finds the phone by itself, without typing its IP address and port:
+the phone announces them over mDNS (UDP 5353), and adb, which `dwl-startup`
+starts at login, connects to it. The firewall lets mDNS in from that one phone
+only, by its MAC address. The address is this machine's own, so it's in a file
+in `/etc` and not in the repo; without the file mDNS stays blocked.
+
+1. On the phone, on your Wi-Fi, look up its MAC address in the network's
+   details (the randomised one, if that's what it uses there).
+2. Let it in, with your phone's address in place of `aa:bb:cc:dd:ee:ff`:
+
+   ```sh
+   sudo install -d /etc/wayland-lazy-setup/firewall.d
+   echo 'ether saddr aa:bb:cc:dd:ee:ff udp dport 5353 accept comment "mDNS: the Android phone"' |
+       sudo tee /etc/wayland-lazy-setup/firewall.d/phone.nft
+   sudo systemctl restart wayland-lazy-setup-firewall
+   ```
+
+3. Pair it once: Developer options > Wireless debugging > Pair device with
+   pairing code, then `adb pair IP:PORT` with the
+   address and code it shows.
+
+adb comes from the Android SDK in `~/android/sdk`, which `.zprofile` and `.zshrc`
+put on the PATH. If the phone stops
+being found: is wireless debugging still on (Android can turn it off after a
+reboot or on another Wi-Fi), and is its MAC address still the same (it differs
+per Wi-Fi network, and can change when the network is forgotten)? `adb mdns
+services` lists what adb hears. A MAC address can be faked, so this keeps other
+devices out but isn't a login; the phone itself only accepts paired computers.
 
 ## Keeping it in sync
 
